@@ -173,6 +173,11 @@
 #replay-date{flex:0 0 140px;width:140px}
 #replay-coverage{white-space:nowrap;color:#5e625c}
 .terminal:fullscreen,.terminal.expanded{background:#f5f4ed}
+.terminal:fullscreen:not(.sidebar-hidden) .terminal-body,.terminal.expanded:not(.sidebar-hidden) .terminal-body{grid-template-columns:42px minmax(0,1fr) 235px}
+.terminal:fullscreen:not(.sidebar-hidden) .insights,.terminal.expanded:not(.sidebar-hidden) .insights{display:flex;overflow:auto}
+#position-opacity-control{display:flex;align-items:center;gap:5px;white-space:nowrap}
+#position-opacity-control[hidden]{display:none}
+#position-opacity{width:80px;accent-color:#bca447}
 @media(max-width:720px){
   .terminal{height:auto;min-height:100vh;padding:0 6px 6px}
   .workspace-header{height:20px}
@@ -185,4 +190,6 @@
   .setup-card,.watchlist-panel,.market-details{width:100%}
   .replay-controls input{min-width:50px}
   .terminal:fullscreen .terminal-body,.terminal.expanded .terminal-body{grid-template-columns:38px minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+  .terminal:fullscreen:not(.sidebar-hidden) .terminal-body,.terminal.expanded:not(.sidebar-hidden) .terminal-body{grid-template-columns:38px minmax(0,1fr);grid-template-rows:minmax(320px,65vh) auto;overflow:auto}
+  .terminal:fullscreen:not(.sidebar-hidden) .insights,.terminal.expanded:not(.sidebar-hidden) .insights{grid-column:1/-1;grid-row:2;overflow:visible}
 }

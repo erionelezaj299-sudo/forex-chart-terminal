@@ -28,7 +28,8 @@ function harness(initial = [], replay = null) {
   globalThis.localStorage = { getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value) };
   globalThis.window = { devicePixelRatio: 1 };
   globalThis.document = new Target();
-  const surface = new Target(), canvas = new Target(), tool = new Target(), undo = new Target(), remove = new Target(), status = {};
+  const surface = new Target(), canvas = new Target(), tool = new Target(), undo = new Target(), remove = new Target(), magnet = new Target(), opacity = new Target(), opacityControl = {}, opacityValue = {}, status = {};
+  magnet.setAttribute = (name, value) => { magnet[name] = value; };
   const labels = [];
   let clears = 0;
   const ctx = { setTransform() {}, clearRect() { clears++; }, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fill() {}, arc() {},
@@ -37,13 +38,13 @@ function harness(initial = [], replay = null) {
   canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 300 });
   canvas.getContext = () => ctx;
   tool.value = 'cursor';
-  const bars = Array.from({ length: 20 }, (_, i) => ({ time: i * 60 }));
+  const bars = Array.from({ length: 20 }, (_, i) => ({ time: i * 60, open: 10, high: 12, low: 8, close: 11 }));
   const chart = { timeScale: () => ({ coordinateToLogical: x => x / 10, logicalToCoordinate: x => x * 10 }) };
   const series = { coordinateToPrice: y => (200 - y) / 10, priceToCoordinate: price => 200 - price * 10 };
-  const api = createDrawings({ chart, series, canvas, tool, undo, remove, status, getData: () => bars,
+  const api = createDrawings({ chart, series, canvas, tool, undo, remove, magnet, opacity, opacityControl, opacityValue, status, getData: () => bars,
     getInterval: () => '1min', getReplayTime: () => replay });
   api.setContext('feed', 'pair');
-  return { api, surface, canvas, tool, remove, status, labels, clears: () => clears, saved: () => JSON.parse(saved.get('pivot-drawings-v1:feed:pair')),
+  return { api, surface, canvas, tool, remove, magnet, opacity, opacityControl, opacityValue, status, labels, clears: () => clears, saved: () => JSON.parse(saved.get('pivot-drawings-v1:feed:pair')),
     replay: value => { replay = value; } };
 }
 
@@ -63,6 +64,37 @@ test('selected positions and other drawings can be deleted without removing othe
   assert.equal(prevented, true);
   assert.deepEqual(h.saved(), []);
   assert.equal(h.remove.disabled, true);
+});
+
+test('magnet snaps creation and anchor adjustments near OHLC only when enabled', () => {
+  const h = harness();
+  h.magnet.fire('click');
+  assert.equal(h.magnet['aria-pressed'], 'true');
+  h.tool.value = 'trend'; h.tool.dispatchEvent(new Event('change'));
+  h.canvas.fire('pointerdown', 20, 96);
+  h.canvas.fire('pointerdown', 50, 84);
+  assert.deepEqual(h.saved()[0].points.map(p => p.price), [10, 12]);
+  h.surface.fire('pointerdown', 20, 100); h.surface.fire('pointerup', 30, 94);
+  assert.equal(h.saved()[0].points[0].price, 11);
+  h.magnet.fire('click');
+  h.surface.fire('pointerdown', 30, 90); h.surface.fire('pointerup', 40, 94);
+  assert.equal(h.saved()[0].points[0].price, 10.6);
+});
+
+test('position opacity changes selected position and becomes the default for its type', () => {
+  const h = harness([long()]);
+  assert.equal(h.opacityControl.hidden, true);
+  h.surface.fire('pointerdown', 30, 95); h.surface.fire('pointerup', 30, 95);
+  assert.equal(h.opacityControl.hidden, false);
+  h.opacity.value = '35'; h.opacity.fire('input');
+  assert.equal(h.opacityValue.textContent, '35%');
+  assert.equal(h.saved()[0].opacity, 35);
+  h.tool.value = 'long'; h.tool.dispatchEvent(new Event('change'));
+  h.canvas.fire('pointerdown', 30, 100); h.canvas.fire('pointerdown', 70, 100);
+  assert.equal(h.saved()[1].opacity, 35);
+  h.tool.value = 'short'; h.tool.dispatchEvent(new Event('change'));
+  h.canvas.fire('pointerdown', 30, 100); h.canvas.fire('pointerdown', 70, 100);
+  assert.equal(h.saved()[2].opacity, 80);
 });
 
 test('delete key leaves text inputs and replay-hidden drawings untouched', () => {

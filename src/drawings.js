@@ -6,8 +6,10 @@ export function validPosition(type, points) {
   return type === 'long' ? stop < entry && target > entry : stop > entry && target < entry;
 }
 
-export function createDrawings({ chart, series, canvas, tool, undo, remove, status, getData, getInterval, getReplayTime }) {
+export function createDrawings({ chart, series, canvas, tool, undo, remove, magnet, opacity, opacityControl, opacityValue, status, getData, getInterval, getReplayTime }) {
   let context = '', drawings = [], points = [], hover = null, selected = null, drag = null, drawPending = false;
+  let magnetEnabled = false;
+  let opacityDefaults = { long: 80, short: 80 };
   const surface = canvas.parentElement;
   const isPosition = drawing => drawing && (drawing.type === 'long' || drawing.type === 'short');
   const creationCount = type => type === 'long' || type === 'short' ? 2 : pointCounts[type];
@@ -27,6 +29,28 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, stat
   const key = () => `pivot-drawings-v1:${context}`;
   const say = text => { status.textContent = text; };
   const defaultMessage = 'Drawings are for analysis only; no orders are placed.';
+  try {
+    magnetEnabled = localStorage.getItem('pivot-drawing-magnet') === 'true';
+    const saved = JSON.parse(localStorage.getItem('pivot-position-opacity') || '{}');
+    for (const type of ['long', 'short']) if (Number.isFinite(saved[type]) && saved[type] >= 0 && saved[type] <= 100) opacityDefaults[type] = saved[type];
+  } catch (error) { say(`Unable to load drawing preferences: ${error.message}`); }
+  magnet?.setAttribute('aria-pressed', String(magnetEnabled));
+  magnet?.addEventListener('click', () => {
+    magnetEnabled = !magnetEnabled;
+    magnet.setAttribute('aria-pressed', String(magnetEnabled));
+    try { localStorage.setItem('pivot-drawing-magnet', String(magnetEnabled)); }
+    catch (error) { say(`Unable to save drawing preferences: ${error.message}`); }
+  });
+  opacity?.addEventListener('input', () => {
+    if (!isPosition(selected) || !visible(selected)) return;
+    const value = Number(opacity.value);
+    if (!Number.isFinite(value) || value < 0 || value > 100) return;
+    selected.opacity = value;
+    opacityDefaults[selected.type] = value;
+    try { localStorage.setItem('pivot-position-opacity', JSON.stringify(opacityDefaults)); }
+    catch (error) { say(`Unable to save drawing preferences: ${error.message}`); }
+    save(); draw();
+  });
   function save() {
     try { localStorage.setItem(key(), JSON.stringify(drawings)); }
     catch (error) { say(`Unable to save drawings: ${error.message}`); }
@@ -42,14 +66,31 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, stat
     } catch (error) { drawings = []; say(`Unable to load drawings: ${error.message}`); }
     draw();
   }
-  function point(event) {
+  function snapPrice(price, time) {
+    if (!magnetEnabled) return price;
+    const bars = getData();
+    let lo = 0, hi = bars.length;
+    while (lo < hi) { const mid = Math.floor((lo + hi) / 2); if (bars[mid].time < time) lo = mid + 1; else hi = mid; }
+    const bar = bars[lo];
+    if (!bar || bar.time !== time) return price;
+    const y = series.priceToCoordinate(price);
+    if (!Number.isFinite(y)) return price;
+    let closest = price, distance = 10;
+    for (const candidate of [bar.open, bar.high, bar.low, bar.close]) {
+      if (!Number.isFinite(candidate)) continue;
+      const cy = series.priceToCoordinate(candidate);
+      if (Number.isFinite(cy) && Math.abs(cy - y) <= distance) { closest = candidate; distance = Math.abs(cy - y); }
+    }
+    return closest;
+  }
+  function point(event, snap = false) {
     const bars = getData(), rect = canvas.getBoundingClientRect();
     const logical = chart.timeScale().coordinateToLogical(event.clientX - rect.left);
     const price = series.coordinateToPrice(event.clientY - rect.top);
     if (!bars.length || !Number.isFinite(logical) || !Number.isFinite(price) || price <= 0 || logical < 0) return null;
     const index = Math.round(logical), last = bars[bars.length - 1];
     const time = index < bars.length ? bars[index].time : last.time + (index - bars.length + 1) * durations[getInterval()];
-    return { time, price };
+    return { time, price: snap ? snapPrice(price, time) : price };
   }
   function coordinate(p) {
     const bars = getData();
@@ -81,8 +122,9 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, stat
     }
     if (drawing.type === 'long' || drawing.type === 'short') {
       const left = Math.min(a.x, b.x), w = Math.abs(b.x - a.x);
-      ctx.fillStyle = '#d9d9d9cc'; ctx.fillRect(left, Math.min(a.y, c.y), w, Math.abs(c.y - a.y));
-      ctx.fillStyle = '#b7b7b7bb'; ctx.fillRect(left, Math.min(a.y, b.y), w, Math.abs(b.y - a.y));
+      const alpha = (Number.isFinite(drawing.opacity) && drawing.opacity >= 0 && drawing.opacity <= 100 ? drawing.opacity : 80) / 100;
+      ctx.fillStyle = `rgba(217,217,217,${alpha})`; ctx.fillRect(left, Math.min(a.y, c.y), w, Math.abs(c.y - a.y));
+      ctx.fillStyle = `rgba(183,183,183,${alpha})`; ctx.fillRect(left, Math.min(a.y, b.y), w, Math.abs(b.y - a.y));
       ctx.strokeStyle = '#a4a4a4'; ctx.lineWidth = 1;
       line(left, a.y, left + w, a.y);
       line(left, b.y, left + w, b.y);
@@ -194,13 +236,13 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, stat
         if (drag.drawing.type !== 'horizontal') item.time += deltaTime;
       }
     } else if (drag.mode === 'point') {
-      next[drag.index].price += deltaPrice;
+      next[drag.index].price = snapPrice(next[drag.index].price + deltaPrice, p.time);
       next[drag.index].time += deltaTime;
     } else if (drag.mode === 'width') {
       next[1].time += deltaTime;
     } else {
       const index = { entry: 0, stop: 1, target: 2 }[drag.mode];
-      next[index].price += deltaPrice;
+      next[index].price = snapPrice(next[index].price + deltaPrice, p.time);
     }
     if (next.some(item => item.price <= 0 || item.time < getData()[0].time) ||
         (isPosition(drag.drawing) && ((next[1].time - next[0].time) * (drag.original[1].time - drag.original[0].time) <= 0 ||
@@ -227,6 +269,14 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, stat
       }
     }
     if (remove) remove.disabled = !selected || !visible(selected);
+    if (opacityControl) {
+      opacityControl.hidden = !isPosition(selected) || !visible(selected);
+      if (!opacityControl.hidden) {
+        const value = Number.isFinite(selected.opacity) && selected.opacity >= 0 && selected.opacity <= 100 ? selected.opacity : 80;
+        opacity.value = String(value);
+        opacityValue.textContent = `${value}%`;
+      }
+    }
     if (hover && points.length && isPosition({ type: tool.value })) {
       const preview = newPosition(tool.value, points[0], hover);
       if (preview) render(ctx, { type: tool.value, points: preview, replayCreatedAt: getReplayTime() }, rect.width, rect.height);
@@ -278,10 +328,10 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, stat
     if (!drag || event.pointerId !== drag.pointerId) return;
     cancelDrag(); draw();
   });
-  canvas.addEventListener('pointermove', event => { if (points.length) { hover = point(event); scheduleDraw(); } });
+  canvas.addEventListener('pointermove', event => { if (points.length) { hover = point(event, true); scheduleDraw(); } });
   canvas.addEventListener('pointerdown', event => {
     if (event.button !== 0 || !pointCounts[tool.value]) return;
-    const p = point(event);
+    const p = point(event, true);
     if (!p) { say('Choose a price within the chart.'); return; }
     points.push(p);
     if (points.length === creationCount(tool.value)) {
@@ -292,6 +342,7 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, stat
       }
       const replayCreatedAt = getReplayTime();
       const created = replayCreatedAt == null ? { type: tool.value, points } : { type: tool.value, points, replayCreatedAt };
+      if (isPosition(created)) created.opacity = opacityDefaults[created.type];
       drawings.push(created); points = []; hover = null; save();
       tool.value = 'cursor'; tool.dispatchEvent(new Event('change'));
       selected = created;

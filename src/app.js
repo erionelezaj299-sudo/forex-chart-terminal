@@ -1,11 +1,11 @@
-import { calculateStructure, createStructureCalculator, calculateVolumeProfile, calculateHigherTimeframeRange, higherTimeframeStatus, profileCandles, DEFAULT_SETTINGS } from './indicator.js?v=20261201h';
+import { calculateStructure, createStructureCalculator, calculateVolumeProfile, calculateHigherTimeframeRange, higherTimeframeStatus, profileCandles, DEFAULT_SETTINGS } from './indicator.js?v=20261201i';
 import { fetchCandles, fetchWatchlistQuotes } from './market-data.js?v=20261201g';
 import { parseLiveTick, updateCurrentCandle } from './live-data.js';
 import { drawStructureLine, visibleIndexedItems } from './overlays.js?v=20261201h';
 import { GROUPS } from './settings.js?v=20261201a';
 import { fetchOandaInstruments, streamOandaQuotes } from './oanda.js';
 import { aggregateSessionCandles, candleEnd, currentCandleCountdown, updateSessionCandle } from './candle-clock.js?v=20261201g';
-import { createDrawings } from './drawings.js?v=20261201h';
+import { createDrawings } from './drawings.js?v=20261201i';
 import { replayableCandles, replaySnapshot, replayViewport, replayIndexAt, replayIndexClosedAt } from './replay.js?v=20261201h';
 import { fetchArchive } from './archive.js?v=20261201f';
 
@@ -109,7 +109,7 @@ function initChart() {
   });
   series = chart.addCandlestickSeries({ upColor: '#d7b74b', downColor: '#4a4a4a', borderUpColor: '#000000', borderDownColor: '#000000', wickUpColor: '#4a4a4a', wickDownColor: '#4a4a4a' });
   if ($('drawings') && $('drawing-tool') && $('undo-drawing') && $('drawing-status')) {
-    drawings = createDrawings({ chart, series, canvas: $('drawings'), tool: $('drawing-tool'), undo: $('undo-drawing'), remove: $('delete-drawing'), status: $('drawing-status'), getData: () => data, getInterval: () => interval, getReplayTime: () => replay ? data[data.length - 1]?.time : null });
+    drawings = createDrawings({ chart, series, canvas: $('drawings'), tool: $('drawing-tool'), undo: $('undo-drawing'), remove: $('delete-drawing'), magnet: $('drawing-magnet'), opacity: $('position-opacity'), opacityControl: $('position-opacity-control'), opacityValue: $('position-opacity-value'), status: $('drawing-status'), getData: () => data, getInterval: () => interval, getReplayTime: () => replay ? data[data.length - 1]?.time : null });
     drawings.setContext(provider, select.value);
   }
   new ResizeObserver(() => { chart.applyOptions({ width: $('chart').clientWidth, height: $('chart').clientHeight }); scheduleDraw(); }).observe($('chart'));
@@ -351,6 +351,7 @@ function renderReplay() {
       : { candles: leg, fallback: options.vpUseLtf && interval !== '1min' ? leg.length : 0 };
     profile = calculateVolumeProfile(selected.candles, structure.fib, options);
     setProfileStatus(profile.error ? 'Unavailable' : 'Approximate');
+    if (replaySource === 'archive' && profile.error) $('vp-quality').textContent = 'Profile unavailable: archive has no reliable volume';
     if (!profile.error) details.push('Volume is distributed across candle ranges, not measured at each price.');
     if (profile.error) details.push(`Volume profile: ${profile.error}`);
     else if (selected.fallback) details.push(`Incomplete 1m history for ${selected.fallback} chart bar(s); chart-bar volume is used.`);

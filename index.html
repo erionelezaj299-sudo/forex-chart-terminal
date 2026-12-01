@@ -8,10 +8,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261201g">
+  <link rel="stylesheet" href="styles.css?v=20261201i">
   <script src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js" defer></script>
-  <script type="module" src="./src/app.js?v=20261201h"></script>
+  <script type="module" src="./src/app.js?v=20261201i"></script>
 </head>
 <body>
   <main class="layout">
@@ -47,6 +47,7 @@
             <button type="button" data-drawing="rectangle" title="Rectangle" aria-label="Rectangle" aria-pressed="false">□</button>
             <button type="button" data-drawing="long" title="Long position" aria-label="Long position" aria-pressed="false">L</button>
             <button type="button" data-drawing="short" title="Short position" aria-label="Short position" aria-pressed="false">S</button>
+            <button id="drawing-magnet" type="button" title="Magnet: snap nearby drawing anchors to candle OHLC" aria-label="Drawing magnet" aria-pressed="false">🧲</button>
             <button id="undo-drawing" type="button" title="Undo drawing" aria-label="Undo drawing">↶</button>
             <button id="delete-drawing" type="button" title="Delete selected drawing" aria-label="Delete selected drawing" disabled>⌫</button>
           </div>
@@ -57,7 +58,7 @@
               <span id="candle-clock" hidden></span>
               <div class="chart-message" id="chart-message"><div class="message-icon">↗</div><strong>Your chart is ready</strong><span>Connect your market data to start exploring.</span><button id="connect-button">Connect data <span>↗</span></button></div>
             </div>
-            <div class="chart-footer"><span id="drawing-status" aria-live="polite">Drawings are for analysis only; no orders are placed.</span><span id="vp-quality">Profile: calculating</span><span id="history-status">History unavailable</span></div>
+            <div class="chart-footer"><span id="drawing-status" aria-live="polite">Drawings are for analysis only; no orders are placed.</span><label id="position-opacity-control" hidden>Position opacity <input id="position-opacity" type="range" min="0" max="100" step="1" value="80"><output id="position-opacity-value">80%</output></label><span id="vp-quality">Profile: calculating</span><span id="history-status">History unavailable</span></div>
           </div>
           <aside class="insights">
             <section class="setup-card" aria-label="Currency Pros setup">

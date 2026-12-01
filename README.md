@@ -22,7 +22,9 @@ The left drawing toolbar provides trend, horizontal and vertical lines, rectangl
 
 ## Indicator coverage
 
-The supplied Pine script cannot run directly in Lightweight Charts. This site ports its pivot/ATR-filtered market structure, latest BOS, liquidity sweep, fractals, Fibonacci levels, FVGs, 4H/1D premium/discount classifications, fixed-range volume profile and manual checklist. Higher-timeframe lines are hidden and the CP scanner has been removed. The **Indicator** button configures the main calculation, display and profile inputs; settings persist in this browser.
+The supplied Pine script cannot run directly in Lightweight Charts. This site ports its pivot/ATR-filtered market structure, latest BOS, liquidity sweep, fractals, Fibonacci levels, FVGs, 4H/1D premium/discount classifications, fixed-range volume profile and manual checklist. Fib level 1 uses the latest confirmed opposite swing before the active extreme. Higher-timeframe lines are hidden and the CP scanner has been removed. The **Indicator** button configures the main calculation, display and profile inputs; settings persist in this browser.
+
+The drawing-rail magnet snaps anchors within 10 screen pixels to the nearest available candle open, high, low or close; click it again to turn it off. Select a long or short position to adjust its fill opacity in the chart footer. The chosen value also becomes the default for new positions of that type in this browser.
 
 The port is **not guaranteed to match TradingView**. It uses the available chart/HTF candles, different provider prices and history, and only the latest higher-timeframe snapshot, rather than replaying Pine's `request.security` lookahead behavior on every historical bar. The 4H and daily statuses use the script's separate higher-timeframe BOS range calculation, including its 4H sensitivity adjustment. Some Pine appearance and table-position settings and alternate intrabar timeframes are not exposed. Live biquote ticks update the statuses; otherwise the 1m price is used when enabled and available, and any fallback is reported. Twelve Data still refreshes on demand.
 

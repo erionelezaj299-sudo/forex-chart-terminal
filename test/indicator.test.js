@@ -35,6 +35,24 @@ test('respects bias, ratio, and gap settings', () => {
   assert.equal(calculateStructure(candles, { ...options, bias: 'Bear' }).bos, null);
 });
 
+test('fib one uses the latest confirmed opposite swing before the active extreme', () => {
+  const prices = [5,4,3,4,5,7,6,5,4,5,6,8,9,8,7,8,9,10,9,8,7];
+  for (const direction of [1, -1]) {
+    const candles = prices.map((price, time) => {
+      const value = direction === 1 ? price : 20 - price;
+      return { time, open: value, high: value + 0.4, low: value - 0.4, close: time === 17 ? (direction === 1 ? 8.7 : 11.3) : value + direction * 0.2 };
+    });
+    const settings = { sensitivity: 2, filterSmallSwings: false };
+    const result = calculateStructure(candles, settings);
+    assert.equal(result.bos.end, 11);
+    assert.equal(result.fib.start, 14);
+    assert.equal(result.fib.extremeIndex, 17);
+    assert.equal(result.fib.one, direction === 1 ? 6.6 : 13.4);
+    const incremental = createStructureCalculator(settings);
+    for (let n = 15; n <= candles.length; n++) assert.deepEqual(incremental(candles.slice(0, n)), calculateStructure(candles.slice(0, n), settings));
+  }
+});
+
 test('incremental replay structure matches a full calculation after steps, rewinds and new history', () => {
   const candles = Array.from({ length: 240 }, (_, time) => {
     const price = 100 + Math.sin(time / 4) * 5 + Math.sin(time / 17) * 3;

@@ -25,10 +25,11 @@ export function createStructureCalculator(settings = {}) {
   const o = { ...DEFAULT_SETTINGS, ...(typeof settings === 'number' ? { sensitivity: settings } : settings) };
   const sensitivity = o.sensitivity;
   let highs, lows, labels, gaps, fractals, liquidityHighs, liquidityLows;
-  let atr, previousHigh, previousLow, processed, lastProcessed;
+  let atr, previousHigh, previousLow, processed, lastProcessed, breakCache;
   function reset() {
     highs = []; lows = []; labels = []; gaps = []; fractals = []; liquidityHighs = []; liquidityLows = [];
     atr = null; previousHigh = null; previousLow = null; processed = 0; lastProcessed = null;
+    breakCache = new WeakMap();
   }
   reset();
   return candles => {
@@ -88,14 +89,17 @@ export function createStructureCalculator(settings = {}) {
     if (!highs.length || !lows.length) return { labels, fractals, gaps: gaps.slice(-200), bos: null, fib: null, liquidity: null };
     const findBreak = (swings, direction, after = -1) => {
       for (const swing of swings.slice(0, 21)) {
-        for (let j = swing.index + 1; j < candles.length; j++) {
+        let cached = breakCache.get(swing);
+        if (!cached) { cached = { scanned: swing.index, end: null }; breakCache.set(swing, cached); }
+        for (let j = cached.scanned + 1; cached.end === null && j < candles.length; j++) {
           const c = candles[j], range = c.high - c.low;
           const strong = range === 0 || (direction === 'bull' ? (c.close - c.low) / range : (c.high - c.close) / range) >= o.closeThreshold / 100;
+          cached.scanned = j;
           if (strong && (direction === 'bull' ? c.close > swing.price : c.close < swing.price)) {
-            if (j > after) return { start: swing.index, end: j, price: swing.price, direction };
-            break;
+            cached.end = j;
           }
         }
+        if (cached.end !== null && cached.end > after) return { start: swing.index, end: cached.end, price: swing.price, direction };
       }
       return null;
     };
@@ -113,10 +117,10 @@ export function createStructureCalculator(settings = {}) {
       }
       if (liquidity) break;
     }
-    const opposite = (bos.direction === 'bull' ? lows : highs).find(p => p.index < bos.end);
-    if (!opposite) return { labels, fractals, gaps: gaps.slice(-200), bos, fib: null, liquidity };
     const extremeIndex = findFibExtreme(candles, bos.end, bos.direction);
     const zero = bos.direction === 'bull' ? candles[extremeIndex].high : candles[extremeIndex].low;
+    const opposite = (bos.direction === 'bull' ? lows : highs).find(p => p.index < extremeIndex && (bos.direction === 'bull' ? p.price < zero : p.price > zero));
+    if (!opposite) return { labels, fractals, gaps: gaps.slice(-200), bos, fib: null, liquidity };
     const one = opposite.price;
     const fib = { start: opposite.index, extremeIndex, zero, one, level: zero + o.fibRatio * (one - zero) };
     const tolerance = Math.abs(one - zero) * o.fvgTolerance / 100;
