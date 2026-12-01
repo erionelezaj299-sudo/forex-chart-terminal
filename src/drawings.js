@@ -6,7 +6,7 @@ export function validPosition(type, points) {
   return type === 'long' ? stop < entry && target > entry : stop > entry && target < entry;
 }
 
-export function createDrawings({ chart, series, canvas, tool, undo, status, getData, getInterval, getReplayTime }) {
+export function createDrawings({ chart, series, canvas, tool, undo, remove, status, getData, getInterval, getReplayTime }) {
   let context = '', drawings = [], points = [], hover = null, selected = null, drag = null;
   const surface = canvas.parentElement;
   const isPosition = drawing => drawing && (drawing.type === 'long' || drawing.type === 'short');
@@ -157,6 +157,13 @@ export function createDrawings({ chart, series, canvas, tool, undo, status, getD
     canvas.width = Math.round(rect.width * ratio); canvas.height = Math.round(rect.height * ratio);
     const ctx = canvas.getContext('2d'); ctx.scale(ratio, ratio);
     for (const item of drawings) render(ctx, item, rect.width, rect.height);
+    if (selected && !isPosition(selected) && visible(selected)) {
+      ctx.fillStyle = '#fff'; ctx.strokeStyle = '#376ed0'; ctx.lineWidth = 2;
+      for (const p of selected.points.map(coordinate).filter(Boolean)) {
+        ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+    }
+    if (remove) remove.disabled = !selected || !visible(selected);
     if (hover && points.length && pointCounts[tool.value] === 2) render(ctx, { type: tool.value, points: [points[0], hover], replayCreatedAt: getReplayTime() }, rect.width, rect.height);
     if (hover && points.length === 2 && isPosition({ type: tool.value })) {
       const preview = [points[0], points[1], hover];
@@ -173,7 +180,29 @@ export function createDrawings({ chart, series, canvas, tool, undo, status, getD
   surface.addEventListener('pointerdown', event => {
     if (tool.value !== 'cursor' || event.button !== 0) return;
     const hit = positionAt(event);
-    if (!hit) { if (selected) { selected = null; draw(); } return; }
+    if (!hit) {
+      const rect = canvas.getBoundingClientRect(), x = event.clientX - rect.left, y = event.clientY - rect.top;
+      const distance = (a, b) => {
+        const dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy;
+        const t = length ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / length)) : 0;
+        return Math.hypot(x - a.x - t * dx, y - a.y - t * dy);
+      };
+      selected = [...drawings].reverse().find(item => {
+        if (isPosition(item) || !visible(item)) return false;
+        const xy = item.points.map(coordinate);
+        if (xy.some(p => !p)) return false;
+        const [a, b] = xy;
+        if (item.type === 'horizontal') return Math.abs(y - a.y) <= 6;
+        if (item.type === 'vertical') return Math.abs(x - a.x) <= 6;
+        if (item.type === 'trend') return distance(a, b) <= 6;
+        if (item.type === 'rectangle') return x >= Math.min(a.x, b.x) - 5 && x <= Math.max(a.x, b.x) + 5 && y >= Math.min(a.y, b.y) - 5 && y <= Math.max(a.y, b.y) + 5;
+        if (item.type === 'fib') return x >= Math.min(a.x, b.x) - 5 && x <= Math.max(a.x, b.x) + 5 && [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1].some(ratio => Math.abs(y - (a.y + (b.y - a.y) * ratio)) <= 6);
+        return false;
+      }) || null;
+      if (selected) { event.preventDefault(); event.stopPropagation(); say('Drawing selected. Use Delete or the delete button to remove it.'); }
+      else say(defaultMessage);
+      draw(); return;
+    }
     const start = point(event);
     if (!start) return;
     event.preventDefault(); event.stopPropagation();
@@ -220,12 +249,23 @@ export function createDrawings({ chart, series, canvas, tool, undo, status, getD
       const created = replayCreatedAt == null ? { type: tool.value, points } : { type: tool.value, points, replayCreatedAt };
       drawings.push(created); points = []; hover = null; save();
       tool.value = 'cursor'; tool.dispatchEvent(new Event('change'));
-      if (isPosition(created)) { selected = created; say('Position selected. Drag the handles or shaded area to adjust it. No orders are placed.'); }
+      selected = created;
+      say(isPosition(created) ? 'Position selected. Drag the handles or shaded area to adjust it; use Delete to remove it.' : 'Drawing selected. Use Delete or the delete button to remove it.');
     } else if (['long', 'short'].includes(tool.value)) say(points.length === 1 ? 'Click the stop and right edge of the position.' : 'Click the target price.');
     draw();
   });
   undo.addEventListener('click', () => { if (!drawings.length) { say('No drawing to undo.'); return; } cancelDrag(); const removed = drawings.pop(); if (selected === removed) selected = null; save(); draw(); });
+  function deleteSelected() {
+    if (!selected || !visible(selected)) return;
+    cancelDrag();
+    drawings = drawings.filter(item => item !== selected);
+    selected = null; save(); say('Drawing deleted.'); draw();
+  }
+  remove?.addEventListener('click', deleteSelected);
   document.addEventListener('keydown', event => {
+    if ((event.key === 'Delete' || event.key === 'Backspace') && !event.target?.closest?.('input, textarea, select, [contenteditable="true"]') && selected && visible(selected)) {
+      event.preventDefault(); deleteSelected(); return;
+    }
     if (event.key !== 'Escape') return;
     if (tool.value !== 'cursor') { tool.value = 'cursor'; tool.dispatchEvent(new Event('change')); }
     else if (drag) { cancelDrag(); say('Adjustment cancelled.'); draw(); }

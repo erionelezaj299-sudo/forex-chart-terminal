@@ -156,3 +156,12 @@ export function candleCountdown(interval, now = Date.now() / 1000) {
   const secs = left % 60;
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
+
+export function currentCandleCountdown(time, interval, provider, now = Date.now() / 1000) {
+  const end = candleEnd(time, interval, provider);
+  if (end === null) return 'Unavailable';
+  const left = Math.ceil(end - now);
+  if (left <= 0) return 'Closed';
+  const hours = Math.floor(left / 3600), minutes = Math.floor(left % 3600 / 60), secs = left % 60;
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}

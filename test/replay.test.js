@@ -1,9 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { replayableCandles, replaySnapshot } from '../src/replay.js';
+import { replayableCandles, replaySnapshot, replayViewport } from '../src/replay.js';
 
 const time = value => Date.parse(value) / 1000;
 const bar = value => ({ time: time(value), open: 1, high: 2, low: 0.5, close: 1.5 });
+
+test('replay keeps the viewport width and offset when the replay position changes', () => {
+  const range = { from: 100.5, to: 150.5 };
+  assert.deepEqual(replayViewport(range, 140, 80), { from: 40.5, to: 90.5 });
+  assert.deepEqual(replayViewport(range, 140, 141), { from: 101.5, to: 151.5 });
+  assert.equal(replayViewport(null, 10, 5), null);
+});
 
 test('replay excludes the still-forming candle and takes a snapshot', () => {
   const candles = [bar('2026-11-26T08:00:00Z'), bar('2026-11-26T12:00:00Z'), bar('2026-11-26T16:00:00Z')];

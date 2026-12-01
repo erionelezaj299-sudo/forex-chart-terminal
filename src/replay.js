@@ -1,5 +1,11 @@
 import { candleEnd } from './candle-clock.js';
 
+export function replayViewport(range, previousLength, nextLength) {
+  if (!range) return null;
+  const shift = nextLength - previousLength;
+  return { from: range.from + shift, to: range.to + shift };
+}
+
 export function replayableCandles(candles, interval, provider, now = Date.now() / 1000) {
   return candles.filter(candle => {
     const end = candleEnd(candle.time, interval, provider);

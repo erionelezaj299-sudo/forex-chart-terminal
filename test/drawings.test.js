@@ -28,7 +28,7 @@ function harness(initial = [], replay = null) {
   globalThis.localStorage = { getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value) };
   globalThis.window = { devicePixelRatio: 1 };
   globalThis.document = new Target();
-  const surface = new Target(), canvas = new Target(), tool = new Target(), undo = new Target(), status = {};
+  const surface = new Target(), canvas = new Target(), tool = new Target(), undo = new Target(), remove = new Target(), status = {};
   const labels = [];
   const ctx = { scale() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fill() {}, arc() {},
     fillRect() {}, strokeRect() {}, setLineDash() {}, fillText(text) { labels.push(text); } };
@@ -39,14 +39,44 @@ function harness(initial = [], replay = null) {
   const bars = Array.from({ length: 20 }, (_, i) => ({ time: i * 60 }));
   const chart = { timeScale: () => ({ coordinateToLogical: x => x / 10, logicalToCoordinate: x => x * 10 }) };
   const series = { coordinateToPrice: y => (200 - y) / 10, priceToCoordinate: price => 200 - price * 10 };
-  const api = createDrawings({ chart, series, canvas, tool, undo, status, getData: () => bars,
+  const api = createDrawings({ chart, series, canvas, tool, undo, remove, status, getData: () => bars,
     getInterval: () => '1min', getReplayTime: () => replay });
   api.setContext('feed', 'pair');
-  return { api, surface, canvas, tool, status, labels, saved: () => JSON.parse(saved.get('pivot-drawings-v1:feed:pair')),
+  return { api, surface, canvas, tool, remove, status, labels, saved: () => JSON.parse(saved.get('pivot-drawings-v1:feed:pair')),
     replay: value => { replay = value; } };
 }
 
 const long = () => ({ type: 'long', points: [{ time: 120, price: 10 }, { time: 360, price: 9 }, { time: 360, price: 12 }] });
+
+test('selected positions and other drawings can be deleted without removing others', () => {
+  const trend = { type: 'trend', points: [{ time: 120, price: 15 }, { time: 360, price: 14 }] };
+  const h = harness([long(), trend]);
+  assert.equal(h.remove.disabled, true);
+  h.surface.fire('pointerdown', 40, 55);
+  assert.equal(h.remove.disabled, false);
+  h.remove.fire('click');
+  assert.deepEqual(h.saved().map(d => d.type), ['long']);
+  h.surface.fire('pointerdown', 30, 95); h.surface.fire('pointerup', 30, 95);
+  let prevented = false;
+  document.dispatchEvent({ type: 'keydown', key: 'Delete', preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.deepEqual(h.saved(), []);
+  assert.equal(h.remove.disabled, true);
+});
+
+test('delete key leaves text inputs and replay-hidden drawings untouched', () => {
+  const h = harness([long()]);
+  h.surface.fire('pointerdown', 30, 95); h.surface.fire('pointerup', 30, 95);
+  let prevented = false;
+  document.dispatchEvent({ type: 'keydown', key: 'Backspace', target: { closest: () => ({}) }, preventDefault() { prevented = true; } });
+  assert.equal(prevented, false);
+  assert.equal(h.saved().length, 1);
+  h.replay(60); h.api.draw();
+  assert.equal(h.remove.disabled, true);
+  document.dispatchEvent({ type: 'keydown', key: 'Delete', preventDefault() { prevented = true; } });
+  assert.equal(prevented, false);
+  assert.equal(h.saved().length, 1);
+});
 
 test('positions can be selected and adjusted without accepting invalid levels', () => {
   const h = harness([long()]);

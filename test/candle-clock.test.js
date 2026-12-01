@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregateSessionCandles, candleCountdown, candleEnd, nextTradingViewClose, tradingViewCandleOpen, updateSessionCandle } from '../src/candle-clock.js';
+import { aggregateSessionCandles, candleCountdown, candleEnd, currentCandleCountdown, nextTradingViewClose, tradingViewCandleOpen, updateSessionCandle } from '../src/candle-clock.js';
+
+test('price-scale countdown tracks the actual displayed candle, including stale data', () => {
+  assert.equal(currentCandleCountdown(1000, '5min', 'biquote', 1038), '00:04:22');
+  assert.equal(currentCandleCountdown(1000, '5min', 'biquote', 1300), 'Closed');
+  assert.equal(currentCandleCountdown(NaN, '5min', 'biquote', 1300), 'Unavailable');
+});
 
 test('candle countdown matches TradingView forex session closes', () => {
   const now = Date.parse('2026-12-01T20:34:15Z') / 1000;

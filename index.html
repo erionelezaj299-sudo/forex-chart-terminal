@@ -8,10 +8,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261201c">
+  <link rel="stylesheet" href="styles.css?v=20261201d">
   <script src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js" defer></script>
-  <script type="module" src="./src/app.js?v=20261201c"></script>
+  <script type="module" src="./src/app.js?v=20261201d"></script>
 </head>
 <body>
   <main class="layout">
@@ -22,7 +22,7 @@
           <div class="symbol-wrap"><label class="sr-only" for="symbol">Currency pair</label><select id="symbol"></select><span class="select-chevron">⌄</span></div>
           <div id="timeframes" class="timeframes" aria-label="Timeframe"></div>
           <div class="toolbar-separator"></div><button class="refresh-button" id="indicator-settings-button" title="Indicator settings">⌁ <span>Indicator</span></button><button class="refresh-button" id="replay-toggle" type="button" disabled title="Bar replay" aria-label="Toggle bar replay" aria-pressed="false">⏮ <span>Replay</span></button>
-          <div class="toolbar-spacer"></div><span class="data-status" id="data-status"><i></i> Not connected</span><button class="refresh-button" id="refresh" title="Refresh data">↻ <span>Refresh</span></button><button class="refresh-button" id="settings-button" title="Data settings" aria-label="Data settings">⚙ <span>Data</span></button><button class="refresh-button" id="fullscreen" type="button" aria-label="Enter fullscreen chart" title="Fullscreen chart">⛶ <span>Fullscreen</span></button>
+          <div class="toolbar-spacer"></div><span class="data-status" id="data-status"><i></i> Not connected</span><button class="refresh-button" id="refresh" title="Refresh data">↻ <span>Refresh</span></button><button class="refresh-button" id="settings-button" title="Data settings" aria-label="Data settings">⚙ <span>Data</span></button><button class="refresh-button" id="sidebar-toggle" type="button" aria-pressed="false" title="Hide setup sidebar">◧ <span>Hide sidebar</span></button><button class="refresh-button" id="fullscreen" type="button" aria-label="Enter fullscreen chart" title="Fullscreen chart">⛶ <span>Fullscreen</span></button>
         </div>
         <div class="replay-controls" id="replay-controls" hidden>
           <strong>REPLAY</strong>
@@ -46,11 +46,13 @@
             <button type="button" data-drawing="long" title="Long position" aria-label="Long position" aria-pressed="false">L</button>
             <button type="button" data-drawing="short" title="Short position" aria-label="Short position" aria-pressed="false">S</button>
             <button id="undo-drawing" type="button" title="Undo drawing" aria-label="Undo drawing">↶</button>
+            <button id="delete-drawing" type="button" title="Delete selected drawing" aria-label="Delete selected drawing" disabled>⌫</button>
           </div>
           <div class="chart-column">
-            <div class="chart-heading"><div class="instrument-heading"><strong id="pair-title">EURUSD</strong><span class="pair-tag">FOREX</span><span id="pair-description">Euro / US Dollar · 4 hours</span></div><div class="chart-price"><strong id="last-price">—</strong><span id="candle-clock">Candle close unavailable</span><span id="price-change">Connect data to begin</span></div></div>
+            <div class="chart-heading"><div class="instrument-heading"><strong id="pair-title">EURUSD</strong><span class="pair-tag">FOREX</span><span id="pair-description">Euro / US Dollar · 4 hours</span></div><div class="chart-price"><strong id="last-price">—</strong><span id="price-change">Connect data to begin</span></div></div>
             <div class="chart-shell">
               <div id="chart"></div><canvas id="overlays" aria-hidden="true"></canvas><canvas id="drawings" aria-label="Drawing area"></canvas>
+              <span id="candle-clock" hidden></span>
               <div class="chart-message" id="chart-message"><div class="message-icon">↗</div><strong>Your chart is ready</strong><span>Connect your market data to start exploring.</span><button id="connect-button">Connect data <span>↗</span></button></div>
             </div>
             <div class="chart-footer"><span id="drawing-status" aria-live="polite">Drawings are for analysis only; no orders are placed.</span><span id="vp-quality">Profile: calculating</span><span id="history-status">History unavailable</span></div>
@@ -89,7 +91,7 @@
   <dialog id="settings">
     <form id="settings-form">
       <div class="dialog-top"><div><div class="eyebrow">DATA CONNECTION</div><h2>Connect your data<span>.</span></h2></div><button type="button" class="close-button" id="close-settings" aria-label="Close">×</button></div>
-      <p>ProRealTime and Dukascopy are not connected. ProRealTime's documented DDE export needs its Windows desktop platform; Dukascopy's documented export requires AWS requester-pays access. Select an available source below; prices and replay history come from that source.</p>
+      <p>ProRealTime's interactive widget is separate from this chart; creating its embed requires signing in, and it has not been connected as a candle feed. Dukascopy's documented export requires AWS requester-pays access. Prices and replay currently use the selected source.</p>
       <label for="data-provider">Market data provider</label><select id="data-provider"><option value="biquote">biquote · tick volume, no key</option><option value="oanda">OANDA · account and token</option><option value="twelvedata">Twelve Data · API key</option></select>
       <p>OANDA offers New York-aligned candles with your account. Twelve Data offers deeper history with an API key; free-plan limits and gold access vary. Neither is the ICE feed.</p>
       <div id="oanda-fields" hidden>

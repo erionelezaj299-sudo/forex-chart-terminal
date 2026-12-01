@@ -4,9 +4,9 @@ import { parseLiveTick, updateCurrentCandle } from './live-data.js';
 import { drawStructureLine } from './overlays.js';
 import { GROUPS } from './settings.js?v=20261201a';
 import { fetchOandaInstruments, streamOandaQuotes } from './oanda.js';
-import { candleEnd, candleCountdown, updateSessionCandle } from './candle-clock.js?v=20261201c';
-import { createDrawings } from './drawings.js?v=20261126g';
-import { replayableCandles, replaySnapshot } from './replay.js?v=20261126f';
+import { candleEnd, currentCandleCountdown, updateSessionCandle } from './candle-clock.js?v=20261201d';
+import { createDrawings } from './drawings.js?v=20261201d';
+import { replayableCandles, replaySnapshot, replayViewport } from './replay.js?v=20261201d';
 
 const currencies = { AUD: 'Australian Dollar', CAD: 'Canadian Dollar', CHF: 'Swiss Franc', EUR: 'Euro', GBP: 'British Pound', JPY: 'Japanese Yen', NZD: 'New Zealand Dollar', USD: 'US Dollar', XAU: 'Gold' };
 const symbols = ['EURUSD','GBPUSD','USDJPY','USDCHF','USDCAD','AUDUSD','NZDUSD','EURAUD','EURCAD','EURCHF','EURGBP','EURJPY','EURNZD','GBPAUD','GBPCAD','GBPCHF','GBPJPY','GBPNZD','AUDCAD','AUDCHF','AUDJPY','AUDNZD','CADCHF','CADJPY','CHFJPY','NZDCAD','NZDCHF','NZDJPY','XAUUSD'];
@@ -107,7 +107,7 @@ function initChart() {
   });
   series = chart.addCandlestickSeries({ upColor: '#d7b74b', downColor: '#4a4a4a', borderUpColor: '#000000', borderDownColor: '#000000', wickUpColor: '#4a4a4a', wickDownColor: '#4a4a4a' });
   if ($('drawings') && $('drawing-tool') && $('undo-drawing') && $('drawing-status')) {
-    drawings = createDrawings({ chart, series, canvas: $('drawings'), tool: $('drawing-tool'), undo: $('undo-drawing'), status: $('drawing-status'), getData: () => data, getInterval: () => interval, getReplayTime: () => replay ? data[data.length - 1]?.time : null });
+    drawings = createDrawings({ chart, series, canvas: $('drawings'), tool: $('drawing-tool'), undo: $('undo-drawing'), remove: $('delete-drawing'), status: $('drawing-status'), getData: () => data, getInterval: () => interval, getReplayTime: () => replay ? data[data.length - 1]?.time : null });
     drawings.setContext(provider, select.value);
   }
   new ResizeObserver(() => { chart.applyOptions({ width: $('chart').clientWidth, height: $('chart').clientHeight }); draw(); }).observe($('chart'));
@@ -118,6 +118,7 @@ function initChart() {
 }
 function draw() {
   if (!chart || !series) return;
+  positionCandleClock();
   const canvas = $('overlays'), rect = canvas.getBoundingClientRect(), ratio = window.devicePixelRatio || 1;
   canvas.width = Math.round(rect.width * ratio); canvas.height = Math.round(rect.height * ratio);
   const ctx = canvas.getContext('2d'); ctx.scale(ratio, ratio);
@@ -261,7 +262,8 @@ async function load({ background = false } = {}) {
       if (source === 'oanda') details.push('Profile uses OANDA price-update counts, not exchange-wide traded volume.');
       if (selected.fallback) details.push(`Incomplete 1m coverage for ${selected.fallback} chart bar(s); chart-bar volume is used, so POC is approximate.`);
       if (!minute && options.vpUseLtf && interval !== '1min') details.push(`1m intrabars unavailable; chart-bar volume is used when available${outcomes[2].status === 'rejected' ? ` (${outcomes[2].reason.message})` : ''}.`);
-      setProfileStatus(profile.error ? 'Unavailable' : selected.fallback || source === 'biquote' || source === 'oanda' ? 'Approximate' : 'Available');
+      setProfileStatus(profile.error ? 'Unavailable' : 'Approximate');
+      if (!profile.error) details.push('Volume is distributed across each candle range; it is not measured volume at each price.');
       if (profile.error) details.push(`Volume profile: ${profile.error}`);
     } else setProfileStatus(options.showVp ? 'No active leg' : 'Disabled');
     $('data-details').textContent = details.join(' ');
@@ -294,10 +296,12 @@ function closeReplay() {
 function renderReplay() {
   const index = Number($('replay-position').value);
   const snapshot = replaySnapshot(replay.candles, index, replay.higher, replay.minute, interval, provider);
+  const range = replayViewport(chart.timeScale().getVisibleLogicalRange(), data.length, snapshot.visible.length);
   data = snapshot.visible;
   setHistoryStatus(data);
   structure = calculateStructure(data, options);
   series.setData(data);
+  if (range) chart.timeScale().setVisibleLogicalRange(range);
   const last = data[data.length - 1], prev = data[data.length - 2];
   const digits = select.value.endsWith('JPY') || select.value.startsWith('XAU') ? 3 : 5;
   $('last-price').textContent = last.close.toFixed(digits);
@@ -326,7 +330,8 @@ function renderReplay() {
       ? profileCandles(leg, snapshot.minute, intervalSeconds[interval], snapshot.cutoff - 1, c => candleEnd(c.time, interval, provider))
       : { candles: leg, fallback: options.vpUseLtf && interval !== '1min' ? leg.length : 0 };
     profile = calculateVolumeProfile(selected.candles, structure.fib, options);
-    setProfileStatus(profile.error ? 'Unavailable' : selected.fallback || provider !== 'twelvedata' ? 'Approximate' : 'Available');
+    setProfileStatus(profile.error ? 'Unavailable' : 'Approximate');
+    if (!profile.error) details.push('Volume is distributed across candle ranges, not measured at each price.');
     if (profile.error) details.push(`Volume profile: ${profile.error}`);
     else if (selected.fallback) details.push(`Incomplete 1m history for ${selected.fallback} chart bar(s); chart-bar volume is used.`);
     if (provider !== 'twelvedata') details.push('Profile uses provider price-update counts, not exchange-wide volume.');
@@ -335,7 +340,6 @@ function renderReplay() {
   $('vp-quality').title = details.join(' ');
   setStatus(`Replay · ${provider === 'biquote' ? 'biquote' : provider === 'oanda' ? 'OANDA' : 'Twelve Data'}`);
   updateCandleClock();
-  chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, data.length - 70), to: data.length + 22 });
   requestAnimationFrame(() => requestAnimationFrame(draw));
 }
 function startReplay() {
@@ -388,9 +392,20 @@ function updateProviderFields() {
 }
 function updateCandleClock() {
   if (!$('candle-clock')) return;
-  if (replay) { $('candle-clock').textContent = 'Historical replay'; $('candle-clock').title = ''; return; }
-  $('candle-clock').title = 'Countdown to the TradingView forex session close.';
-  $('candle-clock').textContent = candleCountdown(interval);
+  const last = data[data.length - 1];
+  if (replay || !last) { $('candle-clock').hidden = true; return; }
+  $('candle-clock').title = 'Time until the displayed candle closes';
+  $('candle-clock').textContent = currentCandleCountdown(last.time, interval, provider);
+  positionCandleClock();
+}
+function positionCandleClock() {
+  const clock = $('candle-clock'), last = data[data.length - 1];
+  if (!clock || !series || !chart || replay || !last) { if (clock) clock.hidden = true; return; }
+  const y = series.priceToCoordinate(last.close);
+  const height = $('chart').clientHeight;
+  if (y === null || y < 0 || y + 30 > height) { clock.hidden = true; return; }
+  clock.hidden = false;
+  clock.style.top = `${Math.round(y + 10)}px`;
 }
 function updateOandaStatus() {
   if (provider !== 'oanda' || replay) return;
@@ -551,6 +566,12 @@ $('fullscreen')?.addEventListener('click', async () => {
   }
 });
 document.addEventListener('fullscreenchange', syncFullscreenButton);
+$('sidebar-toggle').addEventListener('click', () => {
+  const hidden = document.querySelector('.terminal').classList.toggle('sidebar-hidden');
+  $('sidebar-toggle').setAttribute('aria-pressed', String(hidden));
+  $('sidebar-toggle').title = hidden ? 'Show setup sidebar' : 'Hide setup sidebar';
+  $('sidebar-toggle').querySelector('span').textContent = hidden ? 'Show sidebar' : 'Hide sidebar';
+});
 document.addEventListener('keydown', event => { if (event.key === 'Escape' && terminal.classList.contains('expanded')) { terminal.classList.remove('expanded'); syncFullscreenButton(); } });
 function openDataSettings() { $('data-provider').value = provider; if (oandaConfig) $('oanda-environment').value = oandaConfig.environment; updateProviderFields(); $('settings').showModal(); }
 $('data-provider').addEventListener('change', updateProviderFields);
