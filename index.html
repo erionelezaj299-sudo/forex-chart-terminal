@@ -91,7 +91,7 @@
   <dialog id="settings">
     <form id="settings-form">
       <div class="dialog-top"><div><div class="eyebrow">DATA CONNECTION</div><h2>Connect your data<span>.</span></h2></div><button type="button" class="close-button" id="close-settings" aria-label="Close">×</button></div>
-      <p>ProRealTime's interactive widget is separate from this chart; creating its embed requires signing in, and it has not been connected as a candle feed. Dukascopy's documented export requires AWS requester-pays access. Prices and replay currently use the selected source.</p>
+      <p>ProRealTime's interactive widget is separate from this chart; creating its embed requires signing in, and it has not been connected as a candle feed. Dukascopy's historical HTTP endpoint does not permit this site's browser origin; its documented export requires AWS requester-pays access. Prices and replay currently use the selected source.</p>
       <label for="data-provider">Market data provider</label><select id="data-provider"><option value="biquote">biquote · tick volume, no key</option><option value="oanda">OANDA · account and token</option><option value="twelvedata">Twelve Data · API key</option></select>
       <p>OANDA offers New York-aligned candles with your account. Twelve Data offers deeper history with an API key; free-plan limits and gold access vary. Neither is the ICE feed.</p>
       <div id="oanda-fields" hidden>
