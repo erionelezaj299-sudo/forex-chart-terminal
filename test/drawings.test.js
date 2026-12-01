@@ -31,7 +31,7 @@ function harness(initial = [], replay = null) {
   const surface = new Target(), canvas = new Target(), tool = new Target(), undo = new Target(), remove = new Target(), status = {};
   const labels = [];
   const ctx = { scale() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fill() {}, arc() {},
-    fillRect() {}, strokeRect() {}, setLineDash() {}, fillText(text) { labels.push(text); } };
+    fillRect() {}, strokeRect() {}, setLineDash() {}, measureText(text) { return { width: text.length * 6 }; }, fillText(text) { labels.push(text); } };
   canvas.parentElement = surface; canvas.classList = { toggle() {} };
   canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 300 });
   canvas.getContext = () => ctx;
@@ -155,9 +155,12 @@ test('creation validates long and short and leaves other drawing tools functiona
   const h = harness();
   function click(x, y) { h.canvas.fire('pointerdown', x, y); }
   h.tool.value = 'short'; h.tool.dispatchEvent(new Event('change'));
-  click(20, 100); click(60, 90); click(60, 120);
+  click(20, 100); click(20, 100);
+  assert.equal(h.saved().length, 0);
+  click(60, 90);
   assert.equal(h.saved()[0].type, 'short');
-  h.surface.fire('pointerdown', 40, 90); h.surface.fire('pointerup', 40, 80);
+  assert.deepEqual(h.saved()[0].points.map(p => p.price), [10, 14, 6]);
+  h.surface.fire('pointerdown', 40, 60); h.surface.fire('pointerup', 40, 80);
   assert.equal(h.saved()[0].points[1].price, 12);
   h.surface.fire('pointerdown', 60, 100); h.surface.fire('pointerup', 10, 100);
   assert.equal(h.saved()[0].points[1].time, 360);

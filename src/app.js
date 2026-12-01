@@ -1,12 +1,13 @@
-import { calculateStructure, calculateVolumeProfile, calculateHigherTimeframeRange, higherTimeframeStatus, profileCandles, DEFAULT_SETTINGS } from './indicator.js?v=20261201a';
+import { calculateStructure, calculateVolumeProfile, calculateHigherTimeframeRange, higherTimeframeStatus, profileCandles, DEFAULT_SETTINGS } from './indicator.js?v=20261201f';
 import { fetchCandles, fetchWatchlistQuotes } from './market-data.js?v=20261201c';
 import { parseLiveTick, updateCurrentCandle } from './live-data.js';
 import { drawStructureLine } from './overlays.js';
 import { GROUPS } from './settings.js?v=20261201a';
 import { fetchOandaInstruments, streamOandaQuotes } from './oanda.js';
 import { candleEnd, currentCandleCountdown, updateSessionCandle } from './candle-clock.js?v=20261201d';
-import { createDrawings } from './drawings.js?v=20261201e';
-import { replayableCandles, replaySnapshot, replayViewport } from './replay.js?v=20261201d';
+import { createDrawings } from './drawings.js?v=20261201f';
+import { replayableCandles, replaySnapshot, replayViewport, replayIndexAt } from './replay.js?v=20261201f';
+import { fetchArchive } from './archive.js?v=20261201f';
 
 const currencies = { AUD: 'Australian Dollar', CAD: 'Canadian Dollar', CHF: 'Swiss Franc', EUR: 'Euro', GBP: 'British Pound', JPY: 'Japanese Yen', NZD: 'New Zealand Dollar', USD: 'US Dollar', XAU: 'Gold' };
 const symbols = ['EURUSD','GBPUSD','USDJPY','USDCHF','USDCAD','AUDUSD','NZDUSD','EURAUD','EURCAD','EURCHF','EURGBP','EURJPY','EURNZD','GBPAUD','GBPCAD','GBPCHF','GBPJPY','GBPNZD','AUDCAD','AUDCHF','AUDJPY','AUDNZD','CADCHF','CADJPY','CHFJPY','NZDCAD','NZDCHF','NZDJPY','XAUUSD'];
@@ -15,7 +16,7 @@ const $ = id => document.getElementById(id);
 let interval = '4h', data = [], structure = null, controller, chart, series, profile = null, drawings;
 let watchlistController, watchlistQuotes = {};
 let htfCandles = [null, null], latestTick = null, stream, streamState = 'connecting', refreshRunning = false;
-let minuteCandles = null, replay = null, replayTimer = null;
+let minuteCandles = null, replay = null, replayTimer = null, replayFrame = 0;
 let oandaConfig = null, oandaSymbols = new Set(), quotePollRunning = false, oandaValidation, oandaStream, oandaStreamState = 'disconnected', lastCandleRollover = 0;
 const intervalSeconds = { '1min': 60, '5min': 300, '15min': 900, '30min': 1800, '1h': 3600, '4h': 14400, '1day': 86400 };
 let provider = ['twelvedata', 'oanda'].includes(localStorage.getItem('pivot-data-provider')) ? localStorage.getItem('pivot-data-provider') : 'biquote';
@@ -288,14 +289,18 @@ function pauseReplay() {
 }
 function closeReplay() {
   pauseReplay();
+  if (replayFrame) cancelAnimationFrame(replayFrame);
+  replayFrame = 0;
   replay = null;
+  $('archive-replay').disabled = false;
   $('replay-controls').hidden = true;
   document.querySelector('.terminal').classList.remove('replaying');
   $('replay-toggle').setAttribute('aria-pressed', 'false');
 }
 function renderReplay() {
   const index = Number($('replay-position').value);
-  const snapshot = replaySnapshot(replay.candles, index, replay.higher, replay.minute, interval, provider);
+  const replaySource = replay.source || provider;
+  const snapshot = replaySnapshot(replay.candles, index, replay.higher, replay.minute, interval, replaySource);
   const range = replayViewport(chart.timeScale().getVisibleLogicalRange(), data.length, snapshot.visible.length);
   data = snapshot.visible;
   setHistoryStatus(data);
@@ -309,6 +314,7 @@ function renderReplay() {
   setStructureStatus(structure);
   $('fib-value').textContent = structure.fib ? structure.fib.level.toFixed(digits) : 'Unavailable';
   $('replay-time').textContent = `${index + 1}/${replay.candles.length} · ${new Date(last.time * 1000).toISOString().replace('T', ' ').slice(0, 16)} UTC`;
+  $('replay-date').value = new Date(last.time * 1000).toISOString().slice(0, 10);
   $('replay-prev').disabled = index === 0;
   $('replay-next').disabled = index === replay.candles.length - 1;
   $('replay-play').disabled = index === replay.candles.length - 1;
@@ -322,38 +328,73 @@ function renderReplay() {
     element.title = 'Replay uses completed higher-timeframe candles only.';
   }
   profile = null;
-  const details = ['Historical replay uses the selected provider, not TradingView ICE. Higher-timeframe values use completed candles only.'];
+  const details = replaySource === 'archive'
+    ? [`Replay uses the Yllvar/ForexSB Dukascopy-derived snapshot, not live prices or TradingView. This archive ends ${new Date(replay.candles[replay.candles.length - 1].time * 1000).toISOString().slice(0, 10)} UTC; 4H and daily bars use UTC boundaries. Volume is unavailable because the archive preprocessing modifies it.`]
+    : ['Historical replay uses the selected provider, not TradingView ICE. Higher-timeframe values use completed candles only.'];
   if (options.showVp && structure.fib) {
     const end = options.vpEndAtExtreme ? structure.fib.extremeIndex : data.length - 1;
     const leg = data.slice(structure.fib.start, end + 1);
     const selected = options.vpUseLtf && interval !== '1min' && snapshot.minute
-      ? profileCandles(leg, snapshot.minute, intervalSeconds[interval], snapshot.cutoff - 1, c => candleEnd(c.time, interval, provider))
+      ? profileCandles(leg, snapshot.minute, intervalSeconds[interval], snapshot.cutoff - 1, c => candleEnd(c.time, interval, replaySource))
       : { candles: leg, fallback: options.vpUseLtf && interval !== '1min' ? leg.length : 0 };
     profile = calculateVolumeProfile(selected.candles, structure.fib, options);
     setProfileStatus(profile.error ? 'Unavailable' : 'Approximate');
     if (!profile.error) details.push('Volume is distributed across candle ranges, not measured at each price.');
     if (profile.error) details.push(`Volume profile: ${profile.error}`);
     else if (selected.fallback) details.push(`Incomplete 1m history for ${selected.fallback} chart bar(s); chart-bar volume is used.`);
-    if (provider !== 'twelvedata') details.push('Profile uses provider price-update counts, not exchange-wide volume.');
+    if (replaySource !== 'twelvedata' && replaySource !== 'archive') details.push('Profile uses provider price-update counts, not exchange-wide volume.');
   } else setProfileStatus(options.showVp ? 'No active leg' : 'Disabled');
   $('data-details').textContent = details.join(' ');
   $('vp-quality').title = details.join(' ');
-  setStatus(`Replay · ${provider === 'biquote' ? 'biquote' : provider === 'oanda' ? 'OANDA' : 'Twelve Data'}`);
+  setStatus(`Replay · ${replaySource === 'archive' ? 'Dukascopy-derived archive' : replaySource === 'biquote' ? 'biquote' : replaySource === 'oanda' ? 'OANDA' : 'Twelve Data'}`);
   updateCandleClock();
   requestAnimationFrame(() => requestAnimationFrame(draw));
 }
-function startReplay() {
-  const candles = replayableCandles(data, interval, provider);
+function startReplay(candles = replayableCandles(data, interval, provider), higher = htfCandles, minute = minuteCandles, source = provider) {
   if (candles.length < 2) return;
-  if (controller) controller.abort();
-  replay = { candles, higher: htfCandles.map(bars => bars?.map(bar => ({ ...bar })) ?? null), minute: minuteCandles?.map(bar => ({ ...bar })) ?? null };
+  if (controller && source !== 'archive') controller.abort();
+  replay = { candles, higher: higher.map(bars => bars?.map(bar => ({ ...bar })) ?? null), minute: minute?.map(bar => ({ ...bar })) ?? null, source };
+  $('archive-replay').disabled = true;
+  $('chart-message').hidden = true;
+  if (source === 'archive') {
+    drawings?.setContext('archive', select.value);
+    $('source-name').textContent = 'DUKASCOPY-DERIVED ARCHIVE';
+    $('pair-description').textContent = `${currencies[select.value.slice(0, 3)]} / ${currencies[select.value.slice(3)]} · ${intervals.find(x => x[1] === interval)[2]} · archive`;
+  }
   $('replay-position').max = String(candles.length - 1);
   $('replay-position').value = String(Math.max(0, candles.length - 61));
+  $('replay-date').min = new Date(candles[0].time * 1000).toISOString().slice(0, 10);
+  $('replay-date').max = new Date(candles[candles.length - 1].time * 1000).toISOString().slice(0, 10);
   $('replay-controls').hidden = false;
   document.querySelector('.terminal').classList.add('replaying');
   $('replay-toggle').setAttribute('aria-pressed', 'true');
   document.querySelectorAll('.watchlist-row').forEach(row => setWatchlistPrice(row, row.dataset.symbol));
   renderReplay();
+}
+async function startArchiveReplay() {
+  if (!chart || replay || $('archive-replay').disabled) return;
+  if (controller) controller.abort();
+  const request = new AbortController();
+  controller = request;
+  const symbol = select.value, timeframe = interval;
+  $('archive-replay').disabled = true;
+  setStatus('Loading archive…');
+  try {
+    const [candles, h4, d1] = await Promise.all([
+      fetchArchive(symbol, timeframe, request.signal),
+      timeframe === '4h' ? Promise.resolve(null) : fetchArchive(symbol, '4h', request.signal),
+      timeframe === '1day' ? Promise.resolve(null) : fetchArchive(symbol, '1day', request.signal),
+    ]);
+    if (request.signal.aborted) return;
+    startReplay(candles, [h4 || candles, d1 || candles], null, 'archive');
+  } catch (error) {
+    if (request.signal.aborted) return;
+    setStatus('Archive unavailable', 'error');
+    $('data-details').textContent = `Unable to load historical archive: ${error.message}`;
+    message('Unable to load archive', error.message);
+  } finally {
+    $('archive-replay').disabled = Boolean(replay);
+  }
 }
 function stepReplay(amount) {
   const input = $('replay-position');
@@ -369,11 +410,23 @@ function playReplay() {
   replayTimer = setInterval(() => stepReplay(1), Number($('replay-speed').value));
 }
 $('replay-toggle').addEventListener('click', () => { if (replay) { closeReplay(); load(); } else startReplay(); });
+$('archive-replay').addEventListener('click', startArchiveReplay);
 $('replay-exit').addEventListener('click', () => { closeReplay(); load(); });
 $('replay-prev').addEventListener('click', () => { pauseReplay(); stepReplay(-1); });
 $('replay-next').addEventListener('click', () => { pauseReplay(); stepReplay(1); });
 $('replay-play').addEventListener('click', playReplay);
-$('replay-position').addEventListener('input', () => { pauseReplay(); renderReplay(); });
+$('replay-position').addEventListener('input', () => {
+  pauseReplay();
+  if (!replayFrame) replayFrame = requestAnimationFrame(() => { replayFrame = 0; if (replay) renderReplay(); });
+});
+$('replay-date').addEventListener('change', event => {
+  const date = event.target.value;
+  const time = Date.parse(`${date}T00:00:00Z`) / 1000;
+  if (!replay || !date || !Number.isFinite(time)) return;
+  pauseReplay();
+  $('replay-position').value = String(replayIndexAt(replay.candles, time));
+  renderReplay();
+});
 $('replay-speed').addEventListener('change', () => { if (replayTimer !== null) { pauseReplay(); playReplay(); } });
 function updateProviderFields() {
   const wantsKey = $('data-provider').value === 'twelvedata';

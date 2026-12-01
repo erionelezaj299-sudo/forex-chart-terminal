@@ -10,6 +10,7 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, stat
   let context = '', drawings = [], points = [], hover = null, selected = null, drag = null;
   const surface = canvas.parentElement;
   const isPosition = drawing => drawing && (drawing.type === 'long' || drawing.type === 'short');
+  const creationCount = type => type === 'long' || type === 'short' ? 2 : pointCounts[type];
   const visible = drawing => {
     const replayTime = getReplayTime();
     const visibleAt = Number.isFinite(drawing.replayCreatedAt) ? drawing.replayCreatedAt : Math.max(...drawing.points.map(p => p.time));
@@ -80,21 +81,29 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, stat
     }
     if (drawing.type === 'long' || drawing.type === 'short') {
       const left = Math.min(a.x, b.x), w = Math.abs(b.x - a.x);
-      ctx.fillStyle = '#54a47b40'; ctx.fillRect(left, Math.min(a.y, c.y), w, Math.abs(c.y - a.y));
-      ctx.fillStyle = '#cf706740'; ctx.fillRect(left, Math.min(a.y, b.y), w, Math.abs(b.y - a.y));
-      ctx.strokeStyle = '#66778b'; line(left, a.y, left + w, a.y); line(left, b.y, left + w, b.y); line(left, c.y, left + w, c.y);
+      ctx.fillStyle = '#26a69a33'; ctx.fillRect(left, Math.min(a.y, c.y), w, Math.abs(c.y - a.y));
+      ctx.fillStyle = '#ef535033'; ctx.fillRect(left, Math.min(a.y, b.y), w, Math.abs(b.y - a.y));
+      ctx.strokeStyle = '#66778b'; line(left, a.y, left + w, a.y);
+      ctx.strokeStyle = '#ef5350'; line(left, b.y, left + w, b.y);
+      ctx.strokeStyle = '#26a69a'; line(left, c.y, left + w, c.y);
+      ctx.strokeStyle = '#66778b';
       line(left, Math.min(b.y, c.y), left, Math.max(b.y, c.y));
       line(left + w, Math.min(b.y, c.y), left + w, Math.max(b.y, c.y));
-      const [entry, stop, target] = drawing.points.map(p => p.price);
-      const risk = Math.abs(entry - stop), reward = Math.abs(target - entry);
-      const price = n => Number(n.toPrecision(7)).toString();
-      ctx.font = '11px sans-serif'; ctx.fillStyle = '#315d48';
-      ctx.fillText(`Target ${price(target)}  +${(reward / entry * 100).toFixed(2)}%`, left + 4, c.y + (c.y < a.y ? 13 : -5));
-      ctx.fillStyle = '#9b4e48';
-      ctx.fillText(`Stop ${price(stop)}  -${(risk / entry * 100).toFixed(2)}%`, left + 4, b.y + (b.y < a.y ? 13 : -5));
-      ctx.fillStyle = '#394c65';
-      ctx.fillText(`Entry ${price(entry)}  R:R ${risk ? (reward / risk).toFixed(2) : '—'}`, left + 4, a.y - 5);
       if (drawing === selected) {
+        const [entry, stop, target] = drawing.points.map(p => p.price);
+        const risk = Math.abs(entry - stop), reward = Math.abs(target - entry);
+        const price = n => Number(n.toPrecision(7)).toString();
+        ctx.font = '11px sans-serif';
+        const label = (text, y, background, color) => {
+          const labelWidth = ctx.measureText(text).width + 8;
+          const x = Math.max(0, Math.min(width - labelWidth, left + (w - labelWidth) / 2));
+          const top = Math.max(0, Math.min(height - 16, y));
+          ctx.fillStyle = background; ctx.fillRect(x, top, labelWidth, 16);
+          ctx.fillStyle = color; ctx.fillText(text, x + 4, top + 12);
+        };
+        label(`Target ${price(target)}  +${(reward / entry * 100).toFixed(2)}%`, c.y + (c.y < a.y ? 1 : -17), '#d9f3ed', '#167867');
+        label(`Entry ${price(entry)}  R:R ${risk ? (reward / risk).toFixed(2) : '—'}`, a.y - 8, '#eef2f6', '#34495e');
+        label(`Stop ${price(stop)}  -${(risk / entry * 100).toFixed(2)}%`, b.y + (b.y < a.y ? 1 : -17), '#fbe2e1', '#b53838');
         const handles = positionHandles(xy);
         ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#376ed0'; ctx.lineWidth = 2;
         for (const handle of Object.values(handles)) {
@@ -109,6 +118,15 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, stat
       entry: { x: middle, y: a.y }, stop: { x: middle, y: b.y },
       target: { x: middle, y: c.y }, width: { x: b.x, y: a.y },
     };
+  }
+  function newPosition(type, entry, edge) {
+    const entryY = series.priceToCoordinate(entry.price);
+    if (!Number.isFinite(entryY) || entry.time === edge.time) return null;
+    const stop = series.coordinateToPrice(entryY + (type === 'long' ? 40 : -40));
+    const target = series.coordinateToPrice(entryY + (type === 'long' ? -40 : 40));
+    if (!Number.isFinite(stop) || !Number.isFinite(target) || stop <= 0 || target <= 0) return null;
+    const result = [entry, { time: edge.time, price: stop }, { time: edge.time, price: target }];
+    return validPosition(type, result) ? result : null;
   }
   function hitPosition(drawing, x, y) {
     if (!isPosition(drawing) || !visible(drawing)) return null;
@@ -196,17 +214,18 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, stat
       }
     }
     if (remove) remove.disabled = !selected || !visible(selected);
-    if (hover && points.length && pointCounts[tool.value] === 2) render(ctx, { type: tool.value, points: [points[0], hover], replayCreatedAt: getReplayTime() }, rect.width, rect.height);
-    if (hover && points.length === 2 && isPosition({ type: tool.value })) {
-      const preview = [points[0], points[1], hover];
-      if (validPosition(tool.value, preview)) render(ctx, { type: tool.value, points: preview, replayCreatedAt: getReplayTime() }, rect.width, rect.height);
+    if (hover && points.length && isPosition({ type: tool.value })) {
+      const preview = newPosition(tool.value, points[0], hover);
+      if (preview) render(ctx, { type: tool.value, points: preview, replayCreatedAt: getReplayTime() }, rect.width, rect.height);
+    } else if (hover && points.length && creationCount(tool.value) === 2) {
+      render(ctx, { type: tool.value, points: [points[0], hover], replayCreatedAt: getReplayTime() }, rect.width, rect.height);
     }
   }
   tool.addEventListener('change', () => {
     cancelDrag(); selected = null;
     surface.style.cursor = '';
     points = []; hover = null; canvas.classList.toggle('active', tool.value !== 'cursor');
-    say(tool.value === 'cursor' ? defaultMessage : ['long', 'short'].includes(tool.value) ? 'Click entry, stop, then target. These drawings do not place orders.' : 'Click the chart to place the drawing. Esc cancels.');
+    say(tool.value === 'cursor' ? defaultMessage : ['long', 'short'].includes(tool.value) ? 'Click entry, then the right edge. Drag the handles to set stop and target. No orders are placed.' : 'Click the chart to place the drawing. Esc cancels.');
     draw();
   });
   surface.addEventListener('pointerdown', event => {
@@ -252,11 +271,11 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, stat
     const p = point(event);
     if (!p) { say('Choose a price within the chart.'); return; }
     points.push(p);
-    if (['long', 'short'].includes(tool.value) && points.length === 2 && points[0].time === points[1].time) { points.pop(); say('Choose a different bar for the right edge of the position.'); draw(); return; }
-    if (points.length === pointCounts[tool.value]) {
-      if (['long', 'short'].includes(tool.value) && !validPosition(tool.value, points)) {
-        points = []; say(tool.value === 'long' ? 'For a long, stop must be below entry and target above it. Try again.' : 'For a short, stop must be above entry and target below it. Try again.'); draw();
-        return;
+    if (points.length === creationCount(tool.value)) {
+      if (isPosition({ type: tool.value })) {
+        const position = newPosition(tool.value, points[0], points[1]);
+        if (!position) { points.pop(); say('Choose a different bar for the right edge and a valid price range.'); draw(); return; }
+        points = position;
       }
       const replayCreatedAt = getReplayTime();
       const created = replayCreatedAt == null ? { type: tool.value, points } : { type: tool.value, points, replayCreatedAt };
@@ -264,7 +283,7 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, stat
       tool.value = 'cursor'; tool.dispatchEvent(new Event('change'));
       selected = created;
       say(isPosition(created) ? 'Position selected. Drag the handles or shaded area to adjust it; use Delete to remove it.' : 'Drawing selected. Drag it or its handles to adjust it; use Delete to remove it.');
-    } else if (['long', 'short'].includes(tool.value)) say(points.length === 1 ? 'Click the stop and right edge of the position.' : 'Click the target price.');
+    } else if (isPosition({ type: tool.value })) say('Click a different bar for the right edge; then adjust the stop and target handles.');
     draw();
   });
   undo.addEventListener('click', () => { if (!drawings.length) { say('No drawing to undo.'); return; } cancelDrag(); const removed = drawings.pop(); if (selected === removed) selected = null; save(); draw(); });

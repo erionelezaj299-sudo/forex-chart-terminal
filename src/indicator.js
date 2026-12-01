@@ -51,8 +51,14 @@ export function calculateStructure(candles, settings = {}) {
     const lp = i - o.liquiditySensitivity;
     if (lp >= o.liquiditySensitivity) {
       const pivot = candles[lp], window = candles.slice(lp - o.liquiditySensitivity, lp + o.liquiditySensitivity + 1);
-      if (window.every((b, j) => j === o.liquiditySensitivity || pivot.high > b.high)) liquidityHighs.unshift({ index: lp, price: pivot.high });
-      if (window.every((b, j) => j === o.liquiditySensitivity || pivot.low < b.low)) liquidityLows.unshift({ index: lp, price: pivot.low });
+      if (window.every((b, j) => j === o.liquiditySensitivity || pivot.high > b.high)) {
+        liquidityHighs.unshift({ index: lp, price: pivot.high });
+        if (liquidityHighs.length > 50) liquidityHighs.pop();
+      }
+      if (window.every((b, j) => j === o.liquiditySensitivity || pivot.low < b.low)) {
+        liquidityLows.unshift({ index: lp, price: pivot.low });
+        if (liquidityLows.length > 50) liquidityLows.pop();
+      }
     }
     if (i >= 4) {
       const pivot = candles[i - 2], window = candles.slice(i - 4, i + 1);

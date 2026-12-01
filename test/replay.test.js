@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { replayableCandles, replaySnapshot, replayViewport } from '../src/replay.js';
+import { replayableCandles, replaySnapshot, replayViewport, replayIndexAt } from '../src/replay.js';
 
 const time = value => Date.parse(value) / 1000;
 const bar = value => ({ time: time(value), open: 1, high: 2, low: 0.5, close: 1.5 });
@@ -10,6 +10,14 @@ test('replay keeps the viewport width and offset when the replay position change
   assert.deepEqual(replayViewport(range, 140, 80), { from: 40.5, to: 90.5 });
   assert.deepEqual(replayViewport(range, 140, 141), { from: 101.5, to: 151.5 });
   assert.equal(replayViewport(null, 10, 5), null);
+});
+
+test('jumping to a replay date picks the latest available bar without looking ahead', () => {
+  const candles = [bar('2023-01-02T00:00:00Z'), bar('2023-01-03T00:00:00Z'), bar('2023-01-06T00:00:00Z')];
+  assert.equal(replayIndexAt(candles, time('2023-01-01T00:00:00Z')), 0);
+  assert.equal(replayIndexAt(candles, time('2023-01-05T00:00:00Z')), 1);
+  assert.equal(replayIndexAt(candles, time('2023-01-06T00:00:00Z')), 2);
+  assert.throws(() => replayIndexAt([], 1));
 });
 
 test('replay excludes the still-forming candle and takes a snapshot', () => {

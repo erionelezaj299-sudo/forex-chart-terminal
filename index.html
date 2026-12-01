@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="styles.css?v=20261201d">
   <script src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js" defer></script>
-  <script type="module" src="./src/app.js?v=20261201e"></script>
+  <script type="module" src="./src/app.js?v=20261201f"></script>
 </head>
 <body>
   <main class="layout">
@@ -21,7 +21,7 @@
         <div class="terminal-toolbar">
           <div class="symbol-wrap"><label class="sr-only" for="symbol">Currency pair</label><select id="symbol"></select><span class="select-chevron">⌄</span></div>
           <div id="timeframes" class="timeframes" aria-label="Timeframe"></div>
-          <div class="toolbar-separator"></div><button class="refresh-button" id="indicator-settings-button" title="Indicator settings">⌁ <span>Indicator</span></button><button class="refresh-button" id="replay-toggle" type="button" disabled title="Bar replay" aria-label="Toggle bar replay" aria-pressed="false">⏮ <span>Replay</span></button>
+          <div class="toolbar-separator"></div><button class="refresh-button" id="indicator-settings-button" title="Indicator settings">⌁ <span>Indicator</span></button><button class="refresh-button" id="replay-toggle" type="button" disabled title="Bar replay" aria-label="Toggle bar replay" aria-pressed="false">⏮ <span>Replay</span></button><button class="refresh-button" id="archive-replay" type="button" title="Replay the historical Dukascopy-derived archive" aria-label="Open historical archive replay">◷ <span>Archive replay</span></button>
           <div class="toolbar-spacer"></div><span class="data-status" id="data-status"><i></i> Not connected</span><button class="refresh-button" id="refresh" title="Refresh data">↻ <span>Refresh</span></button><button class="refresh-button" id="settings-button" title="Data settings" aria-label="Data settings">⚙ <span>Data</span></button><button class="refresh-button" id="sidebar-toggle" type="button" aria-pressed="false" title="Hide setup sidebar">◧ <span>Hide sidebar</span></button><button class="refresh-button" id="fullscreen" type="button" aria-label="Enter fullscreen chart" title="Fullscreen chart">⛶ <span>Fullscreen</span></button>
         </div>
         <div class="replay-controls" id="replay-controls" hidden>
@@ -31,6 +31,7 @@
           <button id="replay-next" type="button" title="Next bar" aria-label="Next bar">▶|</button>
           <label for="replay-speed">Speed</label><select id="replay-speed"><option value="1500">1×</option><option value="750">2×</option><option value="300">5×</option></select>
           <label class="sr-only" for="replay-position">Replay position</label><input id="replay-position" type="range" min="0" max="0" value="0">
+          <label for="replay-date">Date (UTC)</label><input id="replay-date" type="date" aria-label="Jump to replay date">
           <span id="replay-time" aria-live="polite"></span>
           <button id="replay-exit" type="button">Exit replay</button>
         </div>
@@ -91,7 +92,7 @@
   <dialog id="settings">
     <form id="settings-form">
       <div class="dialog-top"><div><div class="eyebrow">DATA CONNECTION</div><h2>Connect your data<span>.</span></h2></div><button type="button" class="close-button" id="close-settings" aria-label="Close">×</button></div>
-      <p>ProRealTime's interactive widget is separate from this chart; creating its embed requires signing in, and it has not been connected as a candle feed. Dukascopy's historical HTTP endpoint does not permit this site's browser origin; its documented export requires AWS requester-pays access. Prices and replay currently use the selected source.</p>
+      <p>ProRealTime's interactive widget is separate from this chart; creating its embed requires signing in, and it has not been connected as a candle feed. The separate <a href="https://huggingface.co/datasets/Yllvar/fx-historical-data" target="_blank" rel="noopener">Yllvar / ForexSB archive</a> offers Dukascopy-derived historical replay, not live data. Prices and ordinary replay use the selected source.</p>
       <label for="data-provider">Market data provider</label><select id="data-provider"><option value="biquote">biquote · tick volume, no key</option><option value="oanda">OANDA · account and token</option><option value="twelvedata">Twelve Data · API key</option></select>
       <p>OANDA offers New York-aligned candles with your account. Twelve Data offers deeper history with an API key; free-plan limits and gold access vary. Neither is the ICE feed.</p>
       <div id="oanda-fields" hidden>

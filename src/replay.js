@@ -6,6 +6,17 @@ export function replayViewport(range, previousLength, nextLength) {
   return { from: range.from + shift, to: range.to + shift };
 }
 
+export function replayIndexAt(candles, time) {
+  if (!candles.length || !Number.isFinite(time)) throw new RangeError('Invalid replay date.');
+  let low = 0, high = candles.length;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (candles[mid].time <= time) low = mid + 1;
+    else high = mid;
+  }
+  return Math.max(0, low - 1);
+}
+
 export function replayableCandles(candles, interval, provider, now = Date.now() / 1000) {
   return candles.filter(candle => {
     const end = candleEnd(candle.time, interval, provider);
