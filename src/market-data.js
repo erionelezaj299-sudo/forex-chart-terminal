@@ -1,4 +1,4 @@
-import { aggregateSessionCandles } from './candle-clock.js?v=20261201b';
+import { aggregateSessionCandles, mergeProviderHistory } from './candle-clock.js?v=20261201c';
 import { parseCandles } from './indicator.js';
 import { fetchOandaCandles, fetchOandaQuotes } from './oanda.js';
 
@@ -36,7 +36,14 @@ async function fetchBiquoteCandles(symbol, timeframe, size, signal) {
 export async function fetchCandles(source, symbol, timeframe, key, signal, size = 500) {
   if (source === 'oanda') return fetchOandaCandles(key, symbol, timeframe, signal, size);
   if (source === 'biquote' && (timeframe === '4h' || timeframe === '1day')) {
-    return aggregateSessionCandles(await fetchBiquoteCandles(symbol, '1h', 1000, signal), timeframe);
+    const native = await fetchBiquoteCandles(symbol, timeframe, 1000, signal);
+    try {
+      const hourly = await fetchBiquoteCandles(symbol, '1h', 1000, signal);
+      return mergeProviderHistory(native, aggregateSessionCandles(hourly, timeframe), timeframe);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      return native;
+    }
   }
   let url;
   if (source === 'biquote') {

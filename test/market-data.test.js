@@ -38,25 +38,34 @@ test('biquote requests use its interval and never send a Twelve Data key', async
   } finally { globalThis.fetch = original; }
 });
 
-test('biquote 4H bars are rebuilt on the TradingView New York session', async () => {
+test('biquote 4H keeps older provider bars and aligns the recent window', async () => {
   const originalFetch = globalThis.fetch;
-  let url;
+  const urls = [];
   globalThis.fetch = async value => {
-    url = new URL(value);
-    return { ok: true, json: async () => ({ symbol: 'EURUSD', interval: '1h', bars: [
-      { openTime: '2026-11-26T15:00:00Z', open: 1.2, high: 1.4, low: 1.15, close: 1.25, tickVolume: 5 },
-      { openTime: '2026-11-26T14:00:00Z', open: 1.1, high: 1.2, low: 1.05, close: 1.15, tickVolume: 7 },
-      { openTime: '2026-11-26T11:00:00Z', open: 1.05, high: 1.2, low: 1.0, close: 1.1, tickVolume: 2 },
-      { openTime: '2026-11-26T10:00:00Z', open: 1.0, high: 1.1, low: 0.9, close: 1.05, tickVolume: 1 },
-    ] }) };
+    const url = new URL(value);
+    urls.push(url);
+    const interval = url.searchParams.get('interval');
+    const bars = interval === '4h'
+      ? [
+        { openTime: '2026-11-20T12:00:00Z', open: 1.3, high: 1.4, low: 1.2, close: 1.25, tickVolume: 9 },
+        { openTime: '2026-11-26T08:00:00Z', open: 1.3, high: 1.4, low: 1.2, close: 1.25, tickVolume: 9 },
+      ]
+      : [
+        { openTime: '2026-11-26T15:00:00Z', open: 1.2, high: 1.4, low: 1.15, close: 1.25, tickVolume: 5 },
+        { openTime: '2026-11-26T14:00:00Z', open: 1.1, high: 1.2, low: 1.05, close: 1.15, tickVolume: 7 },
+        { openTime: '2026-11-26T11:00:00Z', open: 1.05, high: 1.2, low: 1.0, close: 1.1, tickVolume: 2 },
+        { openTime: '2026-11-26T10:00:00Z', open: 1.0, high: 1.1, low: 0.9, close: 1.05, tickVolume: 1 },
+      ];
+    return { ok: true, json: async () => ({ symbol: 'EURUSD', interval, bars }) };
   };
   try {
     const data = await fetchCandles('biquote', 'EURUSD', '4h', '', undefined);
-    assert.equal(url.searchParams.get('interval'), '1h');
-    assert.equal(url.searchParams.get('limit'), '1000');
-    assert.deepEqual(data.map(c => [c.time, c.open, c.high, c.low, c.close, c.volume]), [
-      [Date.parse('2026-11-26T10:00:00Z') / 1000, 1, 1.2, 0.9, 1.1, 3],
-      [Date.parse('2026-11-26T14:00:00Z') / 1000, 1.1, 1.4, 1.05, 1.25, 12],
+    assert.deepEqual(urls.map(url => url.searchParams.get('interval')), ['4h', '1h']);
+    assert.equal(urls[0].searchParams.get('limit'), '1000');
+    assert.deepEqual(data.map(c => [c.time, c.open, c.close, c.volume]), [
+      [Date.parse('2026-11-20T12:00:00Z') / 1000, 1.3, 1.25, 9],
+      [Date.parse('2026-11-26T10:00:00Z') / 1000, 1, 1.1, 3],
+      [Date.parse('2026-11-26T14:00:00Z') / 1000, 1.1, 1.25, 12],
     ]);
   } finally { globalThis.fetch = originalFetch; }
 });

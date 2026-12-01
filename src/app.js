@@ -1,10 +1,10 @@
 import { calculateStructure, calculateVolumeProfile, calculateHigherTimeframeRange, higherTimeframeStatus, profileCandles, DEFAULT_SETTINGS } from './indicator.js?v=20261201a';
-import { fetchCandles, fetchWatchlistQuotes } from './market-data.js?v=20261201b';
+import { fetchCandles, fetchWatchlistQuotes } from './market-data.js?v=20261201c';
 import { parseLiveTick, updateCurrentCandle } from './live-data.js';
 import { drawStructureLine } from './overlays.js';
 import { GROUPS } from './settings.js?v=20261201a';
 import { fetchOandaInstruments, streamOandaQuotes } from './oanda.js';
-import { candleEnd, candleCountdown, updateSessionCandle } from './candle-clock.js?v=20261201b';
+import { candleEnd, candleCountdown, updateSessionCandle } from './candle-clock.js?v=20261201c';
 import { createDrawings } from './drawings.js?v=20261126g';
 import { replayableCandles, replaySnapshot } from './replay.js?v=20261126f';
 
@@ -73,9 +73,8 @@ function setProfileStatus(value) {
   $('vp-quality').textContent = `Profile: ${value.toLowerCase()}`;
 }
 function setHistoryStatus(candles) {
-  const aligned = provider === 'biquote' && (interval === '4h' || interval === '1day');
   $('history-status').textContent = candles.length
-    ? `${candles.length.toLocaleString()} bars · from ${new Date(candles[0].time * 1000).toISOString().slice(0, 10)} UTC${aligned ? ' · New York session' : ''}`
+    ? `${candles.length.toLocaleString()} bars · from ${new Date(candles[0].time * 1000).toISOString().slice(0, 10)} UTC`
     : 'History unavailable';
 }
 function setStructureStatus(result) {
@@ -214,7 +213,7 @@ async function load({ background = false } = {}) {
     if (!background) {
       chart.applyOptions({ width: $('chart').clientWidth, height: $('chart').clientHeight });
       chart.priceScale('right').applyOptions({ autoScale: true });
-      chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, data.length - 70), to: data.length + 22 });
+      chart.timeScale().setVisibleLogicalRange({ from: 0, to: data.length + 6 });
     }
     const last = data[data.length - 1], prev = data[data.length - 2];
     $('last-price').textContent = last.close.toFixed(digits);
@@ -236,7 +235,7 @@ async function load({ background = false } = {}) {
     minuteCandles = minute;
     const price = source !== 'twelvedata' && latestTick ? latestTick.price : options.use1mPrice && minute?.length ? minute[minute.length - 1].close : last.close;
     const details = [];
-    if (source === 'biquote') details.push('Prices are biquote mid quotes, not TradingView FXCM. 4H and daily bars close on the 17:00 New York session, the same clock as TradingView forex. That history is limited to biquote’s hourly window.');
+    if (source === 'biquote') details.push('The full provider history is shown. Recent 4H and daily bars use the 17:00 New York session; older bars stay on the provider clock. Prices are biquote mid quotes, not TradingView FXCM.');
     if (options.use1mPrice && !minute) details.push(`1m price unavailable; using chart close${outcomes[2].reason ? ` (${outcomes[2].reason.message})` : ''}.`);
     outcomes.slice(0, 2).forEach((outcome, i) => {
       const element = $(i === 0 ? 'pd-4h' : 'pd-1d');

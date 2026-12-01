@@ -95,6 +95,15 @@ export function tradingViewCandleOpen(utcSeconds, interval) {
   return null;
 }
 
+const sessionSeconds = { '4h': 14400, '1day': 86400 };
+
+export function mergeProviderHistory(nativeCandles, sessionCandles, interval) {
+  if (!sessionCandles.length) return nativeCandles;
+  const duration = sessionSeconds[interval];
+  const first = sessionCandles[0].time;
+  return [...nativeCandles.filter(candle => candle.time + duration <= first), ...sessionCandles];
+}
+
 export function aggregateSessionCandles(candles, interval) {
   const buckets = new Map();
   for (const candle of [...candles].sort((a, b) => a.time - b.time)) {
