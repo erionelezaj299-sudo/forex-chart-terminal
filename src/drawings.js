@@ -131,6 +131,32 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, stat
     }
     return null;
   }
+  function drawingAt(event) {
+    const rect = canvas.getBoundingClientRect(), x = event.clientX - rect.left, y = event.clientY - rect.top;
+    const distance = (a, b) => {
+      const dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy;
+      const t = length ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / length)) : 0;
+      return Math.hypot(x - a.x - t * dx, y - a.y - t * dy);
+    };
+    for (let i = drawings.length - 1; i >= 0; i--) {
+      const drawing = drawings[i];
+      if (isPosition(drawing) || !visible(drawing)) continue;
+      const xy = drawing.points.map(coordinate);
+      if (xy.some(p => !p)) continue;
+      const [a, b] = xy;
+      if (drawing === selected && xy.length > 1) {
+        const index = xy.findIndex(p => Math.hypot(x - p.x, y - p.y) <= 8);
+        if (index >= 0) return { drawing, mode: 'point', index };
+      }
+      const hit = drawing.type === 'horizontal' ? Math.abs(y - a.y) <= 6 :
+        drawing.type === 'vertical' ? Math.abs(x - a.x) <= 6 :
+        drawing.type === 'trend' ? distance(a, b) <= 6 :
+        drawing.type === 'rectangle' ? x >= Math.min(a.x, b.x) - 5 && x <= Math.max(a.x, b.x) + 5 && y >= Math.min(a.y, b.y) - 5 && y <= Math.max(a.y, b.y) + 5 :
+        drawing.type === 'fib' && x >= Math.min(a.x, b.x) - 5 && x <= Math.max(a.x, b.x) + 5 && [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1].some(ratio => Math.abs(y - (a.y + (b.y - a.y) * ratio)) <= 6);
+      if (hit) return { drawing, mode: 'move' };
+    }
+    return null;
+  }
   function updateDrag(event) {
     if (!drag || event.pointerId !== drag.pointerId) return;
     if (!visible(drag.drawing)) { cancelDrag(); selected = null; draw(); return; }
@@ -139,7 +165,13 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, stat
     const next = drag.original.map(item => ({ ...item }));
     const deltaPrice = p.price - drag.start.price, deltaTime = p.time - drag.start.time;
     if (drag.mode === 'move') {
-      for (const item of next) { item.price += deltaPrice; item.time += deltaTime; }
+      for (const item of next) {
+        if (drag.drawing.type !== 'vertical') item.price += deltaPrice;
+        if (drag.drawing.type !== 'horizontal') item.time += deltaTime;
+      }
+    } else if (drag.mode === 'point') {
+      next[drag.index].price += deltaPrice;
+      next[drag.index].time += deltaTime;
     } else if (drag.mode === 'width') {
       next[1].time += deltaTime;
     } else {
@@ -147,8 +179,8 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, stat
       next[index].price += deltaPrice;
     }
     if (next.some(item => item.price <= 0 || item.time < getData()[0].time) ||
-        (next[1].time - next[0].time) * (drag.original[1].time - drag.original[0].time) <= 0 ||
-        !validPosition(drag.drawing.type, next)) return;
+        (isPosition(drag.drawing) && ((next[1].time - next[0].time) * (drag.original[1].time - drag.original[0].time) <= 0 ||
+        !validPosition(drag.drawing.type, next)))) return;
     drag.drawing.points = next;
     draw();
   }
@@ -179,28 +211,9 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, stat
   });
   surface.addEventListener('pointerdown', event => {
     if (tool.value !== 'cursor' || event.button !== 0) return;
-    const hit = positionAt(event);
+    const hit = positionAt(event) || drawingAt(event);
     if (!hit) {
-      const rect = canvas.getBoundingClientRect(), x = event.clientX - rect.left, y = event.clientY - rect.top;
-      const distance = (a, b) => {
-        const dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy;
-        const t = length ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / length)) : 0;
-        return Math.hypot(x - a.x - t * dx, y - a.y - t * dy);
-      };
-      selected = [...drawings].reverse().find(item => {
-        if (isPosition(item) || !visible(item)) return false;
-        const xy = item.points.map(coordinate);
-        if (xy.some(p => !p)) return false;
-        const [a, b] = xy;
-        if (item.type === 'horizontal') return Math.abs(y - a.y) <= 6;
-        if (item.type === 'vertical') return Math.abs(x - a.x) <= 6;
-        if (item.type === 'trend') return distance(a, b) <= 6;
-        if (item.type === 'rectangle') return x >= Math.min(a.x, b.x) - 5 && x <= Math.max(a.x, b.x) + 5 && y >= Math.min(a.y, b.y) - 5 && y <= Math.max(a.y, b.y) + 5;
-        if (item.type === 'fib') return x >= Math.min(a.x, b.x) - 5 && x <= Math.max(a.x, b.x) + 5 && [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1].some(ratio => Math.abs(y - (a.y + (b.y - a.y) * ratio)) <= 6);
-        return false;
-      }) || null;
-      if (selected) { event.preventDefault(); event.stopPropagation(); say('Drawing selected. Use Delete or the delete button to remove it.'); }
-      else say(defaultMessage);
+      selected = null; say(defaultMessage);
       draw(); return;
     }
     const start = point(event);
@@ -209,14 +222,14 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, stat
     selected = hit.drawing;
     drag = { ...hit, start, original: copyPoints(hit.drawing), pointerId: event.pointerId };
     surface.setPointerCapture(event.pointerId);
-    say('Drag the center handles to adjust entry, stop or target; drag the right handle for width, or the shaded area to move. Esc cancels.');
+    say(isPosition(hit.drawing) ? 'Drag the center handles to adjust entry, stop or target; drag the right handle for width, or the shaded area to move. Esc cancels.' : 'Drag the drawing to move it or its handles to adjust it. Esc cancels; Delete removes it.');
     draw();
   }, true);
   surface.addEventListener('pointermove', event => {
     if (tool.value !== 'cursor') return;
     if (drag) { event.preventDefault(); event.stopPropagation(); updateDrag(event); return; }
-    const hit = positionAt(event);
-    surface.style.cursor = hit ? (hit.mode === 'width' ? 'ew-resize' : hit.mode === 'move' ? 'move' : 'ns-resize') : '';
+    const hit = positionAt(event) || drawingAt(event);
+    surface.style.cursor = hit ? (hit.mode === 'width' ? 'ew-resize' : hit.mode === 'move' ? 'move' : hit.mode === 'point' ? 'crosshair' : 'ns-resize') : '';
   }, true);
   surface.addEventListener('pointerup', event => {
     if (!drag || event.pointerId !== drag.pointerId) return;
@@ -250,7 +263,7 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, stat
       drawings.push(created); points = []; hover = null; save();
       tool.value = 'cursor'; tool.dispatchEvent(new Event('change'));
       selected = created;
-      say(isPosition(created) ? 'Position selected. Drag the handles or shaded area to adjust it; use Delete to remove it.' : 'Drawing selected. Use Delete or the delete button to remove it.');
+      say(isPosition(created) ? 'Position selected. Drag the handles or shaded area to adjust it; use Delete to remove it.' : 'Drawing selected. Drag it or its handles to adjust it; use Delete to remove it.');
     } else if (['long', 'short'].includes(tool.value)) say(points.length === 1 ? 'Click the stop and right edge of the position.' : 'Click the target price.');
     draw();
   });

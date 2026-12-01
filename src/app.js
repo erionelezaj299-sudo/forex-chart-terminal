@@ -5,7 +5,7 @@ import { drawStructureLine } from './overlays.js';
 import { GROUPS } from './settings.js?v=20261201a';
 import { fetchOandaInstruments, streamOandaQuotes } from './oanda.js';
 import { candleEnd, currentCandleCountdown, updateSessionCandle } from './candle-clock.js?v=20261201d';
-import { createDrawings } from './drawings.js?v=20261201d';
+import { createDrawings } from './drawings.js?v=20261201e';
 import { replayableCandles, replaySnapshot, replayViewport } from './replay.js?v=20261201d';
 
 const currencies = { AUD: 'Australian Dollar', CAD: 'Canadian Dollar', CHF: 'Swiss Franc', EUR: 'Euro', GBP: 'British Pound', JPY: 'Japanese Yen', NZD: 'New Zealand Dollar', USD: 'US Dollar', XAU: 'Gold' };

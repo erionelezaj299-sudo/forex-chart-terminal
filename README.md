@@ -18,7 +18,7 @@ Select **Replay** to step or play through the currently loaded completed bars, o
 
 ## Drawing tools
 
-The left drawing toolbar provides trend, horizontal and vertical lines, rectangles, Fibonacci retracements, and long/short risk-reward drawings. For a position, click entry, then stop/right edge, then target. Select a position to drag its entry, stop, target or width handles, or drag its shaded area to move it; Esc cancels an adjustment. Select a drawing and use the delete button or Delete key to remove it. These are visual annotations only and never place orders. Drawings are stored in browser local storage by source and pair, with Undo to remove the latest. Other drawing types cannot yet be edited individually, and the complete TradingView drawing suite is not included.
+The left drawing toolbar provides trend, horizontal and vertical lines, rectangles, Fibonacci retracements, and long/short risk-reward drawings. For a position, click entry, then stop/right edge, then target. Select a position to drag its entry, stop, target or width handles, or drag its shaded area to move it. Other drawings can be dragged to move them, and their handles adjust their anchors. Esc cancels an adjustment. Select a drawing and use the delete button or Delete key to remove it. These are visual annotations only and never place orders. Drawings are stored in browser local storage by source and pair, with Undo to remove the latest. The complete TradingView drawing suite is not included.
 
 ## Indicator coverage
 

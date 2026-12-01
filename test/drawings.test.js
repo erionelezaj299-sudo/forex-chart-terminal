@@ -78,6 +78,30 @@ test('delete key leaves text inputs and replay-hidden drawings untouched', () =>
   assert.equal(h.saved().length, 1);
 });
 
+test('trend, rectangle and Fibonacci drawings can be moved and their anchors adjusted', () => {
+  for (const type of ['trend', 'rectangle', 'fib']) {
+    const h = harness([{ type, points: [{ time: 120, price: 10 }, { time: 360, price: 12 }] }]);
+    h.surface.fire('pointerdown', 40, 90); h.surface.fire('pointerup', 40, 90);
+    h.surface.fire('pointerdown', 20, 100); h.surface.fire('pointerup', 30, 110);
+    assert.deepEqual(h.saved()[0].points[0], { time: 180, price: 9 }, type);
+    h.surface.fire('pointerdown', 40, 95); h.surface.fire('pointerup', 50, 85);
+    assert.deepEqual(h.saved()[0].points, [{ time: 240, price: 10 }, { time: 420, price: 13 }], type);
+  }
+});
+
+test('horizontal and vertical line moves affect only their meaningful axis and Esc cancels', () => {
+  const horizontal = harness([{ type: 'horizontal', points: [{ time: 120, price: 10 }] }]);
+  horizontal.surface.fire('pointerdown', 40, 100); horizontal.surface.fire('pointerup', 60, 90);
+  assert.deepEqual(horizontal.saved()[0].points[0], { time: 120, price: 11 });
+  const vertical = harness([{ type: 'vertical', points: [{ time: 120, price: 10 }] }]);
+  vertical.surface.fire('pointerdown', 20, 50); vertical.surface.fire('pointerup', 40, 70);
+  assert.deepEqual(vertical.saved()[0].points[0], { time: 240, price: 10 });
+  vertical.surface.fire('pointerdown', 40, 50); vertical.surface.fire('pointermove', 60, 50);
+  document.dispatchEvent({ type: 'keydown', key: 'Escape' });
+  vertical.surface.fire('pointerup', 60, 50);
+  assert.equal(vertical.saved()[0].points[0].time, 240);
+});
+
 test('positions can be selected and adjusted without accepting invalid levels', () => {
   const h = harness([long()]);
   assert.equal(h.surface.fire('pointerdown', 30, 95).prevented, true);
