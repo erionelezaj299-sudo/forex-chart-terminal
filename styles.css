@@ -119,3 +119,63 @@
   .terminal:fullscreen .terminal-body,.terminal.expanded .terminal-body{display:grid;grid-template-columns:44px minmax(0,1fr);grid-template-rows:minmax(0,1fr);overflow:hidden}
   .terminal:fullscreen .chart-column,.terminal.expanded .chart-column{min-height:0}
 }
+
+/* Currency Pros workspace */
+:root{background:#f5f4ed;color:#262825}
+.terminal{background:#f5f4ed;padding:0 10px 10px;gap:7px}
+.workspace-header{height:20px;display:flex;align-items:center;gap:10px;font-size:10px;color:#777a74;flex-shrink:0}
+.workspace-header strong{font-size:11px;color:#686b65}
+.workspace-header .current-tab{color:#262825;font-weight:700}
+.terminal-toolbar{height:39px;min-height:39px;padding:0;gap:8px;border:0;background:transparent}
+.symbol-wrap select{width:240px;min-width:0;padding:8px 26px 8px 12px;background:#fff;border:1px solid #e8e8e1;font-size:11px}
+.timeframes{background:#fff;border-radius:20px;padding:3px}
+.timeframes button{padding:6px 9px;border-radius:15px;font-size:11px}
+.timeframes button.active{background:#242521;color:#fff}
+.toolbar-separator{display:none}
+.refresh-button{background:#fff;border-radius:16px;font-size:11px;padding:7px 10px}
+.terminal-body{grid-template-columns:42px minmax(0,1fr) 235px;gap:8px}
+.drawing-rail{border:0;background:#fff;border-radius:10px;padding:5px 2px}
+.drawing-rail button{width:34px;height:34px;font-size:17px}
+.chart-column{background:#fff;border:1px solid #e9e9e3;border-radius:12px;overflow:hidden}
+.chart-heading{min-height:34px;padding:5px 12px}
+.instrument-heading,.instrument-heading strong{font-size:11px}
+.chart-price strong{font-size:12px}
+.chart-shell{background:#fff}
+.chart-footer{font-size:9px;padding:5px 10px}
+.insights{display:flex;gap:8px;overflow:auto;border:0;background:transparent}
+.setup-card,.watchlist-panel,.market-details{flex-shrink:0;background:#fff;border:1px solid #e9e9e3;border-radius:10px;padding:12px}
+.setup-heading{display:flex;align-items:center;justify-content:space-between;font-size:10px}
+.setup-heading button{border:0;background:transparent;color:#777;cursor:pointer}
+.setup-score{display:flex;align-items:center;gap:12px;margin:12px 0}
+.setup-score-ring{width:43px;height:43px;border:3px solid #4da977;border-radius:50%;display:grid;place-items:center;font-size:13px}
+.setup-score small{font-size:9px;color:#8f938e}.setup-score span{font-size:10px;color:#8f938e}
+.setup-bias{display:inline-block;margin-top:3px;padding:3px 5px;border-radius:4px;background:#eff0ec;color:#6a706a;font-size:9px;font-weight:700}
+.setup-bias[data-direction=bull]{background:#e2f4e7;color:#3b9862}.setup-bias[data-direction=bear]{background:#fae6e3;color:#b55850}
+.pd-summary{grid-template-columns:1fr 1fr;gap:5px;margin:0 0 8px}
+.pd-summary div{display:flex;align-items:center;padding:4px 5px;background:#f6f7f2;border-radius:4px}
+.pd-summary span,.pd-summary strong{font-size:9px}.pd-summary strong{padding:3px;border-radius:3px}
+.checklist{background:#f5f5ee;border-radius:6px;padding:4px 7px}
+.checklist label{font-size:11px;padding:5px 0}.checklist input{accent-color:#58aa75}
+.checklist label span{font-size:10px;color:#57a36e}.checklist label:last-child span{color:#9e8121}
+.setup-note{font-size:9px;color:#92958d;margin-top:8px}
+.watchlist-panel summary,.market-details summary{cursor:pointer;font-size:11px;font-weight:700}
+.watchlist-panel[open]{min-height:220px}.watchlist-panel .section-head{padding:8px 0}
+.watchlist-panel .watchlist-filter{width:100%;margin:8px 0 0}.watchlist-panel .watchlist-status{margin:8px 0}
+.watchlist-panel .watchlist{max-height:240px}.market-details{max-height:none;overflow:visible}
+.replay-controls{background:#fbf6db;border:0;border-radius:6px;min-height:30px;padding:4px 10px;gap:7px}
+.replay-controls strong{font-size:10px}.replay-controls button,.replay-controls select{border:0;border-radius:12px;padding:5px 8px}
+.replay-controls input{max-width:180px;accent-color:#cfb344}.replay-controls #replay-exit{margin-left:auto}
+.terminal:fullscreen,.terminal.expanded{background:#f5f4ed}
+@media(max-width:720px){
+  .terminal{height:auto;min-height:100vh;padding:0 6px 6px}
+  .workspace-header{height:20px}
+  .terminal-toolbar{height:42px;min-height:42px;gap:4px}
+  .symbol-wrap select{width:150px}
+  .terminal-body{grid-template-columns:38px minmax(0,1fr);grid-template-rows:minmax(420px,65vh) auto;gap:6px}
+  .drawing-rail{grid-row:1}.drawing-rail button{width:32px;height:32px}
+  .chart-column{grid-column:2;grid-row:1}
+  .insights{grid-column:1/-1;grid-row:2;max-height:none;border:0}
+  .setup-card,.watchlist-panel,.market-details{width:100%}
+  .replay-controls input{min-width:50px}
+  .terminal:fullscreen .terminal-body,.terminal.expanded .terminal-body{grid-template-columns:38px minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+}

@@ -1,12 +1,12 @@
 // The core chart overlay follows the supplied Pine script's default settings.
 export const DEFAULT_SETTINGS = Object.freeze({
   sensitivity: 5, closeThreshold: 30, bias: 'Both', filterSmallSwings: true, minSwingAtr: 0.8,
-  showStructure: true, showBos: true, showFib: true, fibRatio: 0.71, fibExtension: 13,
+  showStructure: true, showBos: true, showFib: true, fibRatio: 0.67, fibExtension: 13,
   bosColor: '#000000', bosWidth: 2, fibColor: '#000000', fibMainColor: '#e5d231', fibWidth: 2,
   showFib0: true, showFib1: true, showFibPrice: true,
-  fib2Enabled: false, fib2: 0.618, fib3Enabled: false, fib3: 0.786,
+  fib2Enabled: true, fib2: 0.75, fib3Enabled: false, fib3: 0.786,
   fib4Enabled: false, fib4: 0.5, fib5Enabled: false, fib5: 0.236,
-  fib2Color: '#0000ff', fib3Color: '#800080', fib4Color: '#ff9800', fib5Color: '#008080',
+  fib2Color: '#e5d231', fib3Color: '#800080', fib4Color: '#ff9800', fib5Color: '#008080',
   showFib618: false, showFib236: false,
   showFvg: true, fvgActiveLeg: true, fvgNearFib: false, fvgTolerance: 5, fvgExtension: 2,
   fvgColor: '#787b86', fvgBorder: '#363a45',

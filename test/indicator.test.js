@@ -17,7 +17,7 @@ test('parses UTC candles in chronological order and rejects malformed data', () 
 test('calculates the latest bullish break and its Fibonacci leg', () => {
   const prices = [5,4,3,4,5,7,6,5,4,5,6,8,9,8,7];
   const candles = prices.map((price, time) => ({ time, open: price, high: price + 0.4, low: price - 0.4, close: price + 0.2 }));
-  const result = calculateStructure(candles, { sensitivity: 2, filterSmallSwings: false });
+  const result = calculateStructure(candles, { sensitivity: 2, filterSmallSwings: false, fibRatio: 0.71 });
   assert.equal(result.bos.direction, 'bull');
   assert.equal(result.bos.end, 11);
   assert.equal(result.fib.start, 8);

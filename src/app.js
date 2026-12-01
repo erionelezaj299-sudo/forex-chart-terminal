@@ -1,8 +1,8 @@
-import { calculateStructure, calculateVolumeProfile, calculateHigherTimeframeRange, higherTimeframeStatus, profileCandles, DEFAULT_SETTINGS } from './indicator.js?v=20261126g';
+import { calculateStructure, calculateVolumeProfile, calculateHigherTimeframeRange, higherTimeframeStatus, profileCandles, DEFAULT_SETTINGS } from './indicator.js?v=20261201a';
 import { fetchCandles, fetchWatchlistQuotes } from './market-data.js?v=20261126d';
 import { parseLiveTick, updateCurrentCandle } from './live-data.js';
 import { drawStructureLine } from './overlays.js';
-import { GROUPS } from './settings.js';
+import { GROUPS } from './settings.js?v=20261201a';
 import { fetchOandaInstruments, streamOandaQuotes } from './oanda.js';
 import { candleEnd, candleCountdown } from './candle-clock.js';
 import { createDrawings } from './drawings.js?v=20261126g';
@@ -10,7 +10,7 @@ import { replayableCandles, replaySnapshot } from './replay.js?v=20261126f';
 
 const currencies = { AUD: 'Australian Dollar', CAD: 'Canadian Dollar', CHF: 'Swiss Franc', EUR: 'Euro', GBP: 'British Pound', JPY: 'Japanese Yen', NZD: 'New Zealand Dollar', USD: 'US Dollar', XAU: 'Gold' };
 const symbols = ['EURUSD','GBPUSD','USDJPY','USDCHF','USDCAD','AUDUSD','NZDUSD','EURAUD','EURCAD','EURCHF','EURGBP','EURJPY','EURNZD','GBPAUD','GBPCAD','GBPCHF','GBPJPY','GBPNZD','AUDCAD','AUDCHF','AUDJPY','AUDNZD','CADCHF','CADJPY','CHFJPY','NZDCAD','NZDCHF','NZDJPY','XAUUSD'];
-const intervals = [['1m','1min','1 minute'],['5m','5min','5 minutes'],['15m','15min','15 minutes'],['30m','30min','30 minutes'],['1H','1h','1 hour'],['4H','4h','4 hours'],['1D','1day','1 day']];
+const intervals = [['1m','1min','1 minute'],['5m','5min','5 minutes'],['15m','15min','15 minutes'],['30m','30min','30 minutes'],['1h','1h','1 hour'],['4h','4h','4 hours'],['1d','1day','1 day']];
 const $ = id => document.getElementById(id);
 let interval = '4h', data = [], structure = null, controller, chart, series, profile = null, drawings;
 let watchlistController, watchlistQuotes = {};
@@ -35,8 +35,7 @@ try {
   $('data-details').textContent = 'Saved indicator settings could not be read; defaults are in use.';
 }
 const select = $('symbol');
-if (window.matchMedia('(max-width: 720px)').matches) document.querySelector('.analysis-panel').open = false;
-for (const symbol of symbols) select.add(new Option(symbol, symbol));
+for (const symbol of symbols) select.add(new Option(`${symbol} · ${currencies[symbol.slice(0, 3)]} / ${currencies[symbol.slice(3)]}`, symbol));
 for (const [label, value] of intervals) {
   const button = document.createElement('button');
   button.textContent = label;
@@ -45,12 +44,15 @@ for (const [label, value] of intervals) {
   button.addEventListener('click', () => { interval = value; document.querySelectorAll('#timeframes button').forEach(b => b.classList.toggle('active', b === button)); load(); });
   $('timeframes').append(button);
 }
-for (const label of ['HTF Alignment','Liquidity Sweep','BOS + Imbalance','71% Retracement']) {
+for (const [label, bonus] of [['HTF Alignment', false], ['Break of Structure', false], ['Liquidity Sweep', false], ['Imbalance', false], ['POC aligned', true]]) {
   const row = document.createElement('label');
-  const input = document.createElement('input'); input.type = 'checkbox';
-  input.addEventListener('change', () => { $('score').textContent = String(document.querySelectorAll('#checklist input:checked').length * 25); });
+  const input = document.createElement('input'); input.type = 'checkbox'; input.dataset.bonus = String(bonus);
+  input.addEventListener('change', () => {
+    const score = String(document.querySelectorAll('#checklist input[data-bonus="false"]:checked').length * 25);
+    $('score').textContent = score; $('score-value').textContent = score;
+  });
   row.append(input, document.createTextNode(label));
-  const points = document.createElement('span'); points.textContent = '+25'; row.append(points); $('checklist').append(row);
+  const points = document.createElement('span'); points.textContent = bonus ? 'BONUS' : '+25'; row.append(points); $('checklist').append(row);
 }
 const drawingTool = $('drawing-tool');
 const drawingButtons = document.querySelectorAll('[data-drawing]');
@@ -75,6 +77,11 @@ function setHistoryStatus(candles) {
     ? `${candles.length.toLocaleString()} bars · from ${new Date(candles[0].time * 1000).toISOString().slice(0, 10)} UTC`
     : 'History unavailable';
 }
+function setStructureStatus(result) {
+  $('structure').textContent = result?.bos ? `${result.bos.direction === 'bull' ? 'Bullish' : 'Bearish'} BOS` : 'Not found';
+  $('setup-bias').textContent = result?.bos ? `${result.bos.direction === 'bull' ? 'BUY' : 'SELL'} · STRUCTURE BIAS` : 'NO STRUCTURE';
+  $('setup-bias').dataset.direction = result?.bos?.direction || '';
+}
 function setStatus(text, state = '') { $('data-status').className = `data-status ${state}`; $('data-status').innerHTML = '<i></i>'; $('data-status').append(document.createTextNode(text)); }
 function message(title, text, button = false) {
   $('chart-message').hidden = false;
@@ -98,7 +105,7 @@ function initChart() {
     timeScale: { borderVisible: false, timeVisible: true, rightOffset: 20 },
     crosshair: { vertLine: { color: '#d3d7d0', labelBackgroundColor: '#343a35' }, horzLine: { color: '#d3d7d0', labelBackgroundColor: '#343a35' } },
   });
-  series = chart.addCandlestickSeries({ upColor: '#d7b74b', downColor: '#4a4a4a', borderUpColor: '#000000', borderDownColor: '#000000', wickUpColor: '#9e9a80', wickDownColor: '#777777' });
+  series = chart.addCandlestickSeries({ upColor: '#d7b74b', downColor: '#4a4a4a', borderUpColor: '#000000', borderDownColor: '#000000', wickUpColor: '#4a4a4a', wickDownColor: '#4a4a4a' });
   if ($('drawings') && $('drawing-tool') && $('undo-drawing') && $('drawing-status')) {
     drawings = createDrawings({ chart, series, canvas: $('drawings'), tool: $('drawing-tool'), undo: $('undo-drawing'), status: $('drawing-status'), getData: () => data, getInterval: () => interval, getReplayTime: () => replay ? data[data.length - 1]?.time : null });
     drawings.setContext(provider, select.value);
@@ -131,6 +138,12 @@ function draw() {
   }
   if (structure.fib && options.showFib) {
     const f = structure.fib, end = data.length - 1 + options.fibExtension;
+    const left = x(f.start), right = x(f.extremeIndex), top = y(Math.max(f.zero, f.one)), bottom = y(Math.min(f.zero, f.one));
+    if ([left, right, top, bottom].every(Number.isFinite)) {
+      ctx.fillStyle = '#77777725'; ctx.fillRect(Math.min(left, right), top, Math.abs(right - left), bottom - top);
+      ctx.strokeStyle = '#858585'; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(left, y(f.one)); ctx.lineTo(right, y(f.zero)); ctx.stroke(); ctx.setLineDash([]);
+    }
     const label = text => options.showFibPrice ? text : '';
     if (options.showFib0) line(f.start, end, f.zero, options.fibColor, label('0.0'), [], options.fibWidth);
     if (options.showFib1) line(f.start, end, f.one, options.fibColor, label('1.0'), [], options.fibWidth);
@@ -160,7 +173,7 @@ function draw() {
   ctx.font = '9px DM Sans'; ctx.fillStyle = '#60675f';
   for (const label of options.showStructure ? structure.labels : []) {
     const px = x(label.index), py = y(label.price);
-    if (px !== null && py !== null && px >= 0 && px <= rect.width) ctx.fillText(label.text, px - 6, py + (label.high ? -8 : 13));
+    if (px !== null && py !== null && px >= 0 && px <= rect.width) { ctx.beginPath(); ctx.arc(px, py + (label.high ? -4 : 4), 1.8, 0, Math.PI * 2); ctx.fill(); }
   }
   for (const fractal of options.showFractals && options.showStructure ? structure.fractals : []) {
     const px = x(fractal.index), py = y(fractal.price);
@@ -183,7 +196,7 @@ async function load({ background = false } = {}) {
   $('source-name').textContent = source === 'biquote' ? 'BIQUOTE' : source === 'oanda' ? 'OANDA' : 'TWELVE DATA';
   if (!background) {
     series.setData([]); data = []; structure = null; profile = null; htfCandles = [null, null]; minuteCandles = null; latestTick = null; draw();
-    $('last-price').textContent = '—'; $('price-change').textContent = '—'; $('structure').textContent = '—'; $('fib-value').textContent = '—'; setPremiumStatus($('pd-4h'), '—'); setPremiumStatus($('pd-1d'), '—'); setProfileStatus('Calculating'); setHistoryStatus([]); $('data-details').textContent = '';
+    $('last-price').textContent = '—'; $('price-change').textContent = '—'; setStructureStatus(null); $('fib-value').textContent = '—'; setPremiumStatus($('pd-4h'), '—'); setPremiumStatus($('pd-1d'), '—'); setProfileStatus('Calculating'); setHistoryStatus([]); $('data-details').textContent = '';
   }
   updateCandleClock();
   if ((source === 'twelvedata' || source === 'oanda') && !key) { setStatus('Not connected'); setProfileStatus('Unavailable'); message('Your chart is ready', `Connect your ${source === 'oanda' ? 'OANDA account' : 'Twelve Data API key'} to start exploring.`, true); return; }
@@ -205,7 +218,7 @@ async function load({ background = false } = {}) {
     const last = data[data.length - 1], prev = data[data.length - 2];
     $('last-price').textContent = last.close.toFixed(digits);
     $('price-change').textContent = prev ? `${last.close >= prev.close ? '+' : ''}${((last.close / prev.close - 1) * 100).toFixed(2)}% vs previous candle` : 'Latest available candle';
-    $('structure').textContent = structure.bos ? `${structure.bos.direction === 'bull' ? 'Bullish' : 'Bearish'} BOS` : 'Not found';
+    setStructureStatus(structure);
     $('fib-value').textContent = structure.fib ? structure.fib.level.toFixed(digits) : 'Unavailable';
     $('chart-message').hidden = true;
     updateCandleClock();
@@ -289,9 +302,9 @@ function renderReplay() {
   const digits = select.value.endsWith('JPY') || select.value.startsWith('XAU') ? 3 : 5;
   $('last-price').textContent = last.close.toFixed(digits);
   $('price-change').textContent = prev ? `${last.close >= prev.close ? '+' : ''}${((last.close / prev.close - 1) * 100).toFixed(2)}% vs previous candle` : 'First available candle';
-  $('structure').textContent = structure.bos ? `${structure.bos.direction === 'bull' ? 'Bullish' : 'Bearish'} BOS` : 'Not found';
+  setStructureStatus(structure);
   $('fib-value').textContent = structure.fib ? structure.fib.level.toFixed(digits) : 'Unavailable';
-  $('replay-time').textContent = `${new Date(last.time * 1000).toISOString().replace('T', ' ').slice(0, 16)} UTC`;
+  $('replay-time').textContent = `${index + 1}/${replay.candles.length} · ${new Date(last.time * 1000).toISOString().replace('T', ' ').slice(0, 16)} UTC`;
   $('replay-prev').disabled = index === 0;
   $('replay-next').disabled = index === replay.candles.length - 1;
   $('replay-play').disabled = index === replay.candles.length - 1;
@@ -320,7 +333,7 @@ function renderReplay() {
   } else setProfileStatus(options.showVp ? 'No active leg' : 'Disabled');
   $('data-details').textContent = details.join(' ');
   $('vp-quality').title = details.join(' ');
-  setStatus('Replay · historical bars');
+  setStatus(`Replay · ${provider === 'biquote' ? 'biquote' : provider === 'oanda' ? 'OANDA' : 'Twelve Data'}`);
   updateCandleClock();
   chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, data.length - 70), to: data.length + 22 });
   requestAnimationFrame(() => requestAnimationFrame(draw));
@@ -612,6 +625,7 @@ function renderSettings(values = options) {
   }
 }
 $('indicator-settings-button').addEventListener('click', () => { renderSettings(); $('indicator-settings').showModal(); });
+$('setup-settings').addEventListener('click', () => { renderSettings(); $('indicator-settings').showModal(); });
 $('close-indicator-settings').addEventListener('click', () => $('indicator-settings').close());
 $('reset-indicator').addEventListener('click', () => renderSettings(DEFAULT_SETTINGS));
 $('indicator-form').addEventListener('submit', event => {

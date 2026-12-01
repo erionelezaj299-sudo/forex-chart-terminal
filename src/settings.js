@@ -3,7 +3,7 @@ export const GROUPS = [
   ['Market structure', [
     ['Swing sensitivity','sensitivity','number',2,50,1], ['Strong close threshold %','closeThreshold','number',10,100,1],
     ['Market bias','bias','choice',['Both','Bull','Bear']], ['Filter small swings','filterSmallSwings','checkbox'],
-    ['Minimum swing × ATR','minSwingAtr','number',0.1,5,0.05], ['Show HH / HL / LH / LL','showStructure','checkbox'],
+    ['Minimum swing × ATR','minSwingAtr','number',0.1,5,0.05], ['Show swing markers','showStructure','checkbox'],
     ['Show BOS','showBos','checkbox'], ['BOS color','bosColor','color'], ['BOS width','bosWidth','number',1,5,1],
   ]],
   ['Fibonacci', [
