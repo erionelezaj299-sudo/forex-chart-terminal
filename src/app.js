@@ -1,12 +1,12 @@
-import { calculateStructure, calculateVolumeProfile, calculateHigherTimeframeRange, higherTimeframeStatus, profileCandles, DEFAULT_SETTINGS } from './indicator.js?v=20261201f';
+import { calculateStructure, createStructureCalculator, calculateVolumeProfile, calculateHigherTimeframeRange, higherTimeframeStatus, profileCandles, DEFAULT_SETTINGS } from './indicator.js?v=20261201h';
 import { fetchCandles, fetchWatchlistQuotes } from './market-data.js?v=20261201g';
 import { parseLiveTick, updateCurrentCandle } from './live-data.js';
-import { drawStructureLine } from './overlays.js';
+import { drawStructureLine, visibleIndexedItems } from './overlays.js?v=20261201h';
 import { GROUPS } from './settings.js?v=20261201a';
 import { fetchOandaInstruments, streamOandaQuotes } from './oanda.js';
 import { aggregateSessionCandles, candleEnd, currentCandleCountdown, updateSessionCandle } from './candle-clock.js?v=20261201g';
-import { createDrawings } from './drawings.js?v=20261201f';
-import { replayableCandles, replaySnapshot, replayViewport, replayIndexAt, replayIndexClosedAt } from './replay.js?v=20261201g';
+import { createDrawings } from './drawings.js?v=20261201h';
+import { replayableCandles, replaySnapshot, replayViewport, replayIndexAt, replayIndexClosedAt } from './replay.js?v=20261201h';
 import { fetchArchive } from './archive.js?v=20261201f';
 
 const currencies = { AUD: 'Australian Dollar', CAD: 'Canadian Dollar', CHF: 'Swiss Franc', EUR: 'Euro', GBP: 'British Pound', JPY: 'Japanese Yen', NZD: 'New Zealand Dollar', USD: 'US Dollar', XAU: 'Gold' };
@@ -17,6 +17,7 @@ let interval = '4h', data = [], structure = null, controller, chart, series, pro
 let watchlistController, watchlistQuotes = {};
 let htfCandles = [null, null], latestTick = null, stream, streamState = 'connecting', refreshRunning = false;
 let minuteCandles = null, replay = null, replayTimer = null, replayFrame = 0, archiveLoading = false;
+let drawFrame = 0;
 let oandaConfig = null, oandaSymbols = new Set(), quotePollRunning = false, oandaValidation, oandaStream, oandaStreamState = 'disconnected', lastCandleRollover = 0;
 const intervalSeconds = { '1min': 60, '5min': 300, '15min': 900, '30min': 1800, '1h': 3600, '4h': 14400, '1day': 86400 };
 let provider = ['twelvedata', 'oanda'].includes(localStorage.getItem('pivot-data-provider')) ? localStorage.getItem('pivot-data-provider') : 'biquote';
@@ -111,18 +112,22 @@ function initChart() {
     drawings = createDrawings({ chart, series, canvas: $('drawings'), tool: $('drawing-tool'), undo: $('undo-drawing'), remove: $('delete-drawing'), status: $('drawing-status'), getData: () => data, getInterval: () => interval, getReplayTime: () => replay ? data[data.length - 1]?.time : null });
     drawings.setContext(provider, select.value);
   }
-  new ResizeObserver(() => { chart.applyOptions({ width: $('chart').clientWidth, height: $('chart').clientHeight }); draw(); }).observe($('chart'));
-  chart.timeScale().subscribeVisibleLogicalRangeChange(draw);
-  $('chart').addEventListener('pointermove', event => { if (event.buttons) requestAnimationFrame(draw); });
-  $('chart').addEventListener('wheel', () => requestAnimationFrame(draw), { passive: true });
+  new ResizeObserver(() => { chart.applyOptions({ width: $('chart').clientWidth, height: $('chart').clientHeight }); scheduleDraw(); }).observe($('chart'));
+  chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleDraw);
+  $('chart').addEventListener('pointermove', event => { if (event.buttons) scheduleDraw(); });
+  $('chart').addEventListener('wheel', scheduleDraw, { passive: true });
   return true;
+}
+function scheduleDraw() {
+  if (!drawFrame) drawFrame = requestAnimationFrame(() => { drawFrame = 0; draw(); });
 }
 function draw() {
   if (!chart || !series) return;
   positionCandleClock();
   const canvas = $('overlays'), rect = canvas.getBoundingClientRect(), ratio = window.devicePixelRatio || 1;
-  canvas.width = Math.round(rect.width * ratio); canvas.height = Math.round(rect.height * ratio);
-  const ctx = canvas.getContext('2d'); ctx.scale(ratio, ratio);
+  const width = Math.round(rect.width * ratio), height = Math.round(rect.height * ratio);
+  if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+  const ctx = canvas.getContext('2d'); ctx.setTransform(ratio, 0, 0, ratio, 0, 0); ctx.clearRect(0, 0, rect.width, rect.height);
   drawings?.draw();
   if (!structure || !data.length) return;
   const x = n => chart.timeScale().logicalToCoordinate(n), y = p => series.priceToCoordinate(p);
@@ -142,7 +147,6 @@ function draw() {
     const f = structure.fib, end = data.length - 1 + options.fibExtension;
     const left = x(f.start), right = x(f.extremeIndex), top = y(Math.max(f.zero, f.one)), bottom = y(Math.min(f.zero, f.one));
     if ([left, right, top, bottom].every(Number.isFinite)) {
-      ctx.fillStyle = '#77777725'; ctx.fillRect(Math.min(left, right), top, Math.abs(right - left), bottom - top);
       ctx.strokeStyle = '#858585'; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
       ctx.beginPath(); ctx.moveTo(left, y(f.one)); ctx.lineTo(right, y(f.zero)); ctx.stroke(); ctx.setLineDash([]);
     }
@@ -173,11 +177,12 @@ function draw() {
   if (options.showBos && structure.bos) drawStructureLine(ctx, x(structure.bos.start), x(structure.bos.end), y(structure.bos.price), { label: 'BOS', color: options.bosColor, width: options.bosWidth });
   if (options.showLiquidity && structure.liquidity) drawStructureLine(ctx, x(structure.liquidity.start), x(structure.liquidity.end), y(structure.liquidity.price), { label: 'LQ', color: '#434843', width: options.bosWidth });
   ctx.font = '9px DM Sans'; ctx.fillStyle = '#60675f';
-  for (const label of options.showStructure ? structure.labels : []) {
+  const visibleRange = chart.timeScale().getVisibleLogicalRange();
+  for (const label of options.showStructure ? visibleIndexedItems(structure.labels, visibleRange) : []) {
     const px = x(label.index), py = y(label.price);
     if (px !== null && py !== null && px >= 0 && px <= rect.width) { ctx.beginPath(); ctx.arc(px, py + (label.high ? -4 : 4), 1.8, 0, Math.PI * 2); ctx.fill(); }
   }
-  for (const fractal of options.showFractals && options.showStructure ? structure.fractals : []) {
+  for (const fractal of options.showFractals && options.showStructure ? visibleIndexedItems(structure.fractals, visibleRange) : []) {
     const px = x(fractal.index), py = y(fractal.price);
     if (px === null || py === null) continue;
     const offset = fractal.high ? -8 : 8, tip = fractal.high ? 3 : -3;
@@ -227,7 +232,7 @@ async function load({ background = false } = {}) {
     $('chart-message').hidden = true;
     updateCandleClock();
     if (source === 'biquote') updateStreamStatus(); else if (source === 'twelvedata') setStatus('Snapshot · manual refresh', 'connected'); else updateOandaStatus();
-    requestAnimationFrame(() => requestAnimationFrame(draw));
+    scheduleDraw();
     const higher = ['4h', '1day'];
     const needMinute = options.use1mPrice || (options.showVp && options.vpUseLtf && interval !== '1min');
     const outcomes = await Promise.allSettled([
@@ -303,11 +308,13 @@ function renderReplay() {
   const index = Number($('replay-position').value);
   const replaySource = replay.source || provider;
   const snapshot = replaySnapshot(replay.candles, index, replay.higher, replay.minute, interval, replaySource);
+  const append = replay.rendered && index === data.length;
   const range = replayViewport(chart.timeScale().getVisibleLogicalRange(), data.length, snapshot.visible.length);
   data = snapshot.visible;
   setHistoryStatus(data);
-  structure = calculateStructure(data, options);
-  series.setData(data);
+  structure = replay.structureCalculator(data);
+  if (append) series.update(data[index]); else series.setData(data);
+  replay.rendered = true;
   if (range) chart.timeScale().setVisibleLogicalRange(range);
   const last = data[data.length - 1], prev = data[data.length - 2];
   const digits = select.value.endsWith('JPY') || select.value.startsWith('XAU') ? 3 : 5;
@@ -324,7 +331,10 @@ function renderReplay() {
     const element = $(i === 0 ? 'pd-4h' : 'pd-1d'), bars = snapshot.higher[i];
     if (!options.premiumEnabled) setPremiumStatus(element, 'Disabled');
     else {
-      const range = bars?.length ? calculateHigherTimeframeRange(bars, i === 0 ? Math.max(2, options.sensitivity4h - 1) : options.sensitivity1d, options.closeThreshold) : null;
+      if (!replay.htfCache[i] || replay.htfCache[i].length !== bars?.length) {
+        replay.htfCache[i] = { length: bars?.length, range: bars?.length ? calculateHigherTimeframeRange(bars, i === 0 ? Math.max(2, options.sensitivity4h - 1) : options.sensitivity1d, options.closeThreshold) : null };
+      }
+      const range = replay.htfCache[i].range;
       setPremiumStatus(element, higherTimeframeStatus(range, last.close));
     }
     element.title = 'Replay uses completed higher-timeframe candles only.';
@@ -350,12 +360,12 @@ function renderReplay() {
   $('vp-quality').title = details.join(' ');
   setStatus(`Replay · ${replaySource === 'archive' ? 'Dukascopy-derived archive' : replaySource === 'biquote' ? 'biquote' : replaySource === 'oanda' ? 'OANDA' : 'Twelve Data'}`);
   updateCandleClock();
-  requestAnimationFrame(() => requestAnimationFrame(draw));
+  scheduleDraw();
 }
 function startReplay(candles = replayableCandles(data, interval, provider), higher = htfCandles, minute = minuteCandles, source = provider, startTime = null) {
   if (candles.length < 2) return;
   if (controller && source !== 'archive') controller.abort();
-  replay = { candles, higher: higher.map(bars => bars?.map(bar => ({ ...bar })) ?? null), minute: minute?.map(bar => ({ ...bar })) ?? null, source };
+  replay = { candles, higher: higher.map(bars => bars?.map(bar => ({ ...bar })) ?? null), minute: minute?.map(bar => ({ ...bar })) ?? null, source, rendered: false, htfCache: [null, null], structureCalculator: createStructureCalculator(options) };
   $('live-replay').disabled = true;
   $('chart-message').hidden = true;
   if (source === 'archive') {
@@ -533,7 +543,7 @@ function applyOandaQuote(tick) {
   };
   const bar = update(data, interval);
   $('last-price').textContent = tick.price.toFixed(tick.symbol.endsWith('JPY') || tick.symbol.startsWith('XAU') ? 3 : 5);
-  if (bar) { series.update(bar); requestAnimationFrame(draw); }
+  if (bar) { series.update(bar); scheduleDraw(); }
   else if (data.length && tick.time >= candleEnd(data[data.length - 1].time, interval, 'oanda') && !document.hidden && !refreshRunning && Date.now() - lastCandleRollover > 15000) {
     lastCandleRollover = Date.now(); refreshRunning = true;
     load({ background: true }).finally(() => { refreshRunning = false; });
@@ -564,7 +574,7 @@ function applyTick(tick) {
   if (updated.time === data[data.length - 1].time) data[data.length - 1] = updated;
   else data.push(updated);
   series.update(updated);
-  requestAnimationFrame(draw);
+  scheduleDraw();
   const digits = tick.symbol.endsWith('JPY') || tick.symbol.startsWith('XAU') ? 3 : 5;
   $('last-price').textContent = tick.price.toFixed(digits);
   const prev = data[data.length - 2];

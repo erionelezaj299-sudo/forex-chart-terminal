@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateStructure, calculateVolumeProfile, calculateHigherTimeframeRange, higherTimeframeStatus, profileCandles, findFibExtreme, parseCandles, rangeStatus } from '../src/indicator.js';
+import { calculateStructure, createStructureCalculator, calculateVolumeProfile, calculateHigherTimeframeRange, higherTimeframeStatus, profileCandles, findFibExtreme, parseCandles, rangeStatus } from '../src/indicator.js';
 import { candleEnd } from '../src/candle-clock.js';
 
 test('parses UTC candles in chronological order and rejects malformed data', () => {
@@ -33,6 +33,21 @@ test('respects bias, ratio, and gap settings', () => {
   const result = calculateStructure(candles, options);
   assert.ok(Math.abs(result.fib.level - (9.4 + 3.6) / 2) < 1e-10);
   assert.equal(calculateStructure(candles, { ...options, bias: 'Bear' }).bos, null);
+});
+
+test('incremental replay structure matches a full calculation after steps, rewinds and new history', () => {
+  const candles = Array.from({ length: 240 }, (_, time) => {
+    const price = 100 + Math.sin(time / 4) * 5 + Math.sin(time / 17) * 3;
+    return { time, open: price, high: price + 1, low: price - 1, close: price + Math.sin(time) / 2 };
+  });
+  const settings = { sensitivity: 2, filterSmallSwings: false };
+  const calculate = createStructureCalculator(settings);
+  for (const count of [1, 10, 70, 71, 72, 170, 35, 36, 240]) {
+    const data = candles.slice(0, count);
+    assert.deepEqual(calculate(data), calculateStructure(data, settings), `bar count ${count}`);
+  }
+  const replaced = candles.map(candle => ({ ...candle, high: candle.high + 0.1 }));
+  assert.deepEqual(calculate(replaced), calculateStructure(replaced, settings));
 });
 
 test('volume profile distributes full candle volume proportionally and picks first POC tie', () => {

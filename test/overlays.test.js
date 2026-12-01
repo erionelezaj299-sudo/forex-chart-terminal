@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { drawStructureLine } from '../src/overlays.js';
+import { drawStructureLine, visibleIndexedItems } from '../src/overlays.js';
+
+test('only visible structure points and a small edge margin are drawn', () => {
+  const items = [0, 7, 8, 10, 10, 12, 13, 100000].map(index => ({ index }));
+  assert.deepEqual(visibleIndexedItems(items, { from: 10, to: 10 }).map(item => item.index), [8, 10, 10, 12]);
+  assert.deepEqual(visibleIndexedItems(items, { from: 200, to: 300 }), []);
+  assert.deepEqual(visibleIndexedItems(items, null), []);
+});
 
 test('BOS and liquidity labels are centered above equally wide lines', () => {
   const calls = [];

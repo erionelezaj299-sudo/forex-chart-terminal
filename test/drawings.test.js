@@ -30,7 +30,8 @@ function harness(initial = [], replay = null) {
   globalThis.document = new Target();
   const surface = new Target(), canvas = new Target(), tool = new Target(), undo = new Target(), remove = new Target(), status = {};
   const labels = [];
-  const ctx = { scale() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fill() {}, arc() {},
+  let clears = 0;
+  const ctx = { setTransform() {}, clearRect() { clears++; }, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fill() {}, arc() {},
     fillRect() {}, strokeRect() {}, setLineDash() {}, measureText(text) { return { width: text.length * 6 }; }, fillText(text) { labels.push(text); } };
   canvas.parentElement = surface; canvas.classList = { toggle() {} };
   canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 300 });
@@ -42,7 +43,7 @@ function harness(initial = [], replay = null) {
   const api = createDrawings({ chart, series, canvas, tool, undo, remove, status, getData: () => bars,
     getInterval: () => '1min', getReplayTime: () => replay });
   api.setContext('feed', 'pair');
-  return { api, surface, canvas, tool, remove, status, labels, saved: () => JSON.parse(saved.get('pivot-drawings-v1:feed:pair')),
+  return { api, surface, canvas, tool, remove, status, labels, clears: () => clears, saved: () => JSON.parse(saved.get('pivot-drawings-v1:feed:pair')),
     replay: value => { replay = value; } };
 }
 
@@ -106,21 +107,21 @@ test('positions can be selected and adjusted without accepting invalid levels', 
   const h = harness([long()]);
   assert.equal(h.surface.fire('pointerdown', 30, 95).prevented, true);
   h.surface.fire('pointerup', 30, 95);
-  h.surface.fire('pointerdown', 40, 110);
-  h.surface.fire('pointermove', 40, 90);
-  h.surface.fire('pointerup', 40, 90);
+  h.surface.fire('pointerdown', 20, 110);
+  h.surface.fire('pointermove', 20, 90);
+  h.surface.fire('pointerup', 20, 90);
   assert.equal(h.saved()[0].points[1].price, 9);
-  h.surface.fire('pointerdown', 40, 110);
-  h.surface.fire('pointermove', 40, 120);
-  h.surface.fire('pointerup', 40, 120);
+  h.surface.fire('pointerdown', 20, 110);
+  h.surface.fire('pointermove', 20, 120);
+  h.surface.fire('pointerup', 20, 120);
   assert.equal(h.saved()[0].points[1].price, 8);
-  h.surface.fire('pointerdown', 40, 80);
-  h.surface.fire('pointerup', 40, 70);
+  h.surface.fire('pointerdown', 20, 80);
+  h.surface.fire('pointerup', 20, 70);
   assert.equal(h.saved()[0].points[2].price, 13);
-  h.surface.fire('pointerdown', 40, 100);
-  h.surface.fire('pointerup', 40, 95);
+  h.surface.fire('pointerdown', 20, 100);
+  h.surface.fire('pointerup', 20, 95);
   assert.equal(h.saved()[0].points[0].price, 10.5);
-  assert.ok(h.labels.some(label => label.includes('R:R')));
+  assert.ok(h.labels.some(label => label.includes('Risk/reward ratio')));
   assert.ok(h.labels.some(label => label.includes('Target')));
 });
 
@@ -160,11 +161,31 @@ test('creation validates long and short and leaves other drawing tools functiona
   click(60, 90);
   assert.equal(h.saved()[0].type, 'short');
   assert.deepEqual(h.saved()[0].points.map(p => p.price), [10, 14, 6]);
-  h.surface.fire('pointerdown', 40, 60); h.surface.fire('pointerup', 40, 80);
+  h.surface.fire('pointerdown', 20, 60); h.surface.fire('pointerup', 20, 80);
   assert.equal(h.saved()[0].points[1].price, 12);
   h.surface.fire('pointerdown', 60, 100); h.surface.fire('pointerup', 10, 100);
   assert.equal(h.saved()[0].points[1].time, 360);
   h.tool.value = 'trend'; h.tool.dispatchEvent(new Event('change'));
   click(20, 100); click(50, 90);
   assert.equal(h.saved()[1].type, 'trend');
+});
+
+test('drawing preview coalesces pointer moves into one animation frame', () => {
+  const previous = globalThis.requestAnimationFrame, frames = [];
+  globalThis.requestAnimationFrame = callback => { frames.push(callback); };
+  try {
+    const h = harness();
+    h.tool.value = 'long'; h.tool.dispatchEvent(new Event('change'));
+    h.canvas.fire('pointerdown', 20, 100);
+    const before = h.clears();
+    h.canvas.fire('pointermove', 40, 100);
+    h.canvas.fire('pointermove', 50, 100);
+    assert.equal(frames.length, 1);
+    assert.equal(h.clears(), before);
+    frames[0]();
+    assert.equal(h.clears(), before + 1);
+  } finally {
+    if (previous === undefined) delete globalThis.requestAnimationFrame;
+    else globalThis.requestAnimationFrame = previous;
+  }
 });

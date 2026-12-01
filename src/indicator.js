@@ -18,95 +18,110 @@ export const DEFAULT_SETTINGS = Object.freeze({
 });
 
 export function calculateStructure(candles, settings = {}) {
+  return createStructureCalculator(settings)(candles);
+}
+
+export function createStructureCalculator(settings = {}) {
   const o = { ...DEFAULT_SETTINGS, ...(typeof settings === 'number' ? { sensitivity: settings } : settings) };
   const sensitivity = o.sensitivity;
-  const highs = [], lows = [], labels = [], gaps = [], fractals = [], liquidityHighs = [], liquidityLows = [];
-  let atr = null, previousHigh = null, previousLow = null;
-  for (let i = 0; i < candles.length; i++) {
-    const c = candles[i], prior = candles[i - 1];
-    const tr = prior ? Math.max(c.high - c.low, Math.abs(c.high - prior.close), Math.abs(c.low - prior.close)) : c.high - c.low;
-    if (i < 14) {
-      atr = (atr ?? 0) + tr;
-      if (i === 13) atr /= 14;
-    } else atr = (atr * 13 + tr) / 14;
-    const p = i - sensitivity;
-    if (p >= sensitivity) {
-      const pivot = candles[p], window = candles.slice(p - sensitivity, p + sensitivity + 1);
-      const highPivot = window.every((b, j) => j === sensitivity || pivot.high > b.high);
-      const lowPivot = window.every((b, j) => j === sensitivity || pivot.low < b.low);
-      const minMove = i >= 13 ? atr * o.minSwingAtr : null;
-      if (highPivot && (!o.filterSmallSwings || !lows.length || (minMove !== null && pivot.high - lows[0].price >= minMove))) {
-        highs.unshift({ index: p, price: pivot.high });
-        if (previousHigh !== null) labels.push({ index: p, price: pivot.high, text: pivot.high > previousHigh ? 'HH' : 'LH', high: true });
-        previousHigh = pivot.high;
-        if (highs.length > 50) highs.pop();
-      }
-      if (lowPivot && (!o.filterSmallSwings || !highs.length || (minMove !== null && highs[0].price - pivot.low >= minMove))) {
-        lows.unshift({ index: p, price: pivot.low });
-        if (previousLow !== null) labels.push({ index: p, price: pivot.low, text: pivot.low > previousLow ? 'HL' : 'LL', high: false });
-        previousLow = pivot.low;
-        if (lows.length > 50) lows.pop();
-      }
-    }
-    const lp = i - o.liquiditySensitivity;
-    if (lp >= o.liquiditySensitivity) {
-      const pivot = candles[lp], window = candles.slice(lp - o.liquiditySensitivity, lp + o.liquiditySensitivity + 1);
-      if (window.every((b, j) => j === o.liquiditySensitivity || pivot.high > b.high)) {
-        liquidityHighs.unshift({ index: lp, price: pivot.high });
-        if (liquidityHighs.length > 50) liquidityHighs.pop();
-      }
-      if (window.every((b, j) => j === o.liquiditySensitivity || pivot.low < b.low)) {
-        liquidityLows.unshift({ index: lp, price: pivot.low });
-        if (liquidityLows.length > 50) liquidityLows.pop();
-      }
-    }
-    if (i >= 4) {
-      const pivot = candles[i - 2], window = candles.slice(i - 4, i + 1);
-      const top = o.filterBW ? window[0].high < pivot.high && window[1].high <= pivot.high && pivot.high >= window[3].high && pivot.high > window[4].high : window[0].high < window[1].high && window[1].high < pivot.high && pivot.high > window[3].high && window[3].high > window[4].high;
-      const bottom = o.filterBW ? window[0].low > pivot.low && window[1].low >= pivot.low && pivot.low <= window[3].low && pivot.low < window[4].low : window[0].low > window[1].low && window[1].low > pivot.low && pivot.low < window[3].low && window[3].low < window[4].low;
-      const nearby = candles.slice(Math.max(0, i - 2 - o.majorLookback), i + 1);
-      if (top && (!o.majorOnly || (i >= 13 && pivot.high - Math.min(...nearby.map(b => b.low)) >= atr * o.majorThreshold))) fractals.push({ index: i - 2, price: pivot.high, high: true });
-      if (bottom && (!o.majorOnly || (i >= 13 && Math.max(...nearby.map(b => b.high)) - pivot.low >= atr * o.majorThreshold))) fractals.push({ index: i - 2, price: pivot.low, high: false });
-    }
-    if (i >= 2 && c.low > candles[i - 2].high) gaps.push({ start: i - 2, end: i + o.fvgExtension, top: c.low, bottom: candles[i - 2].high });
-    if (i >= 2 && c.high < candles[i - 2].low) gaps.push({ start: i - 2, end: i + o.fvgExtension, top: candles[i - 2].low, bottom: c.high });
+  let highs, lows, labels, gaps, fractals, liquidityHighs, liquidityLows;
+  let atr, previousHigh, previousLow, processed, lastProcessed;
+  function reset() {
+    highs = []; lows = []; labels = []; gaps = []; fractals = []; liquidityHighs = []; liquidityLows = [];
+    atr = null; previousHigh = null; previousLow = null; processed = 0; lastProcessed = null;
   }
-  if (!highs.length || !lows.length) return { labels, fractals, gaps: gaps.slice(-200), bos: null, fib: null, liquidity: null };
-  const findBreak = (swings, direction, after = -1) => {
-    for (const swing of swings.slice(0, 21)) {
-      for (let j = swing.index + 1; j < candles.length; j++) {
-        const c = candles[j], range = c.high - c.low;
-        const strong = range === 0 || (direction === 'bull' ? (c.close - c.low) / range : (c.high - c.close) / range) >= o.closeThreshold / 100;
-        if (strong && (direction === 'bull' ? c.close > swing.price : c.close < swing.price)) {
-          if (j > after) return { start: swing.index, end: j, price: swing.price, direction };
+  reset();
+  return candles => {
+    // Replay candles are immutable; discard incremental state when their prefix changes or moves backward.
+    if (candles.length < processed || (processed && candles[processed - 1] !== lastProcessed)) reset();
+    for (let i = processed; i < candles.length; i++) {
+      const c = candles[i], prior = candles[i - 1];
+      const tr = prior ? Math.max(c.high - c.low, Math.abs(c.high - prior.close), Math.abs(c.low - prior.close)) : c.high - c.low;
+      if (i < 14) {
+        atr = (atr ?? 0) + tr;
+        if (i === 13) atr /= 14;
+      } else atr = (atr * 13 + tr) / 14;
+      const p = i - sensitivity;
+      if (p >= sensitivity) {
+        const pivot = candles[p], window = candles.slice(p - sensitivity, p + sensitivity + 1);
+        const highPivot = window.every((b, j) => j === sensitivity || pivot.high > b.high);
+        const lowPivot = window.every((b, j) => j === sensitivity || pivot.low < b.low);
+        const minMove = i >= 13 ? atr * o.minSwingAtr : null;
+        if (highPivot && (!o.filterSmallSwings || !lows.length || (minMove !== null && pivot.high - lows[0].price >= minMove))) {
+          highs.unshift({ index: p, price: pivot.high });
+          if (previousHigh !== null) labels.push({ index: p, price: pivot.high, text: pivot.high > previousHigh ? 'HH' : 'LH', high: true });
+          previousHigh = pivot.high;
+          if (highs.length > 50) highs.pop();
+        }
+        if (lowPivot && (!o.filterSmallSwings || !highs.length || (minMove !== null && highs[0].price - pivot.low >= minMove))) {
+          lows.unshift({ index: p, price: pivot.low });
+          if (previousLow !== null) labels.push({ index: p, price: pivot.low, text: pivot.low > previousLow ? 'HL' : 'LL', high: false });
+          previousLow = pivot.low;
+          if (lows.length > 50) lows.pop();
+        }
+      }
+      const lp = i - o.liquiditySensitivity;
+      if (lp >= o.liquiditySensitivity) {
+        const pivot = candles[lp], window = candles.slice(lp - o.liquiditySensitivity, lp + o.liquiditySensitivity + 1);
+        if (window.every((b, j) => j === o.liquiditySensitivity || pivot.high > b.high)) {
+          liquidityHighs.unshift({ index: lp, price: pivot.high });
+          if (liquidityHighs.length > 50) liquidityHighs.pop();
+        }
+        if (window.every((b, j) => j === o.liquiditySensitivity || pivot.low < b.low)) {
+          liquidityLows.unshift({ index: lp, price: pivot.low });
+          if (liquidityLows.length > 50) liquidityLows.pop();
+        }
+      }
+      if (i >= 4) {
+        const pivot = candles[i - 2], window = candles.slice(i - 4, i + 1);
+        const top = o.filterBW ? window[0].high < pivot.high && window[1].high <= pivot.high && pivot.high >= window[3].high && pivot.high > window[4].high : window[0].high < window[1].high && window[1].high < pivot.high && pivot.high > window[3].high && window[3].high > window[4].high;
+        const bottom = o.filterBW ? window[0].low > pivot.low && window[1].low >= pivot.low && pivot.low <= window[3].low && pivot.low < window[4].low : window[0].low > window[1].low && window[1].low > pivot.low && pivot.low < window[3].low && window[3].low < window[4].low;
+        const nearby = candles.slice(Math.max(0, i - 2 - o.majorLookback), i + 1);
+        if (top && (!o.majorOnly || (i >= 13 && pivot.high - Math.min(...nearby.map(b => b.low)) >= atr * o.majorThreshold))) fractals.push({ index: i - 2, price: pivot.high, high: true });
+        if (bottom && (!o.majorOnly || (i >= 13 && Math.max(...nearby.map(b => b.high)) - pivot.low >= atr * o.majorThreshold))) fractals.push({ index: i - 2, price: pivot.low, high: false });
+      }
+      if (i >= 2 && c.low > candles[i - 2].high) gaps.push({ start: i - 2, end: i + o.fvgExtension, top: c.low, bottom: candles[i - 2].high });
+      if (i >= 2 && c.high < candles[i - 2].low) gaps.push({ start: i - 2, end: i + o.fvgExtension, top: candles[i - 2].low, bottom: c.high });
+    }
+    processed = candles.length;
+    lastProcessed = candles[processed - 1] ?? null;
+    if (!highs.length || !lows.length) return { labels, fractals, gaps: gaps.slice(-200), bos: null, fib: null, liquidity: null };
+    const findBreak = (swings, direction, after = -1) => {
+      for (const swing of swings.slice(0, 21)) {
+        for (let j = swing.index + 1; j < candles.length; j++) {
+          const c = candles[j], range = c.high - c.low;
+          const strong = range === 0 || (direction === 'bull' ? (c.close - c.low) / range : (c.high - c.close) / range) >= o.closeThreshold / 100;
+          if (strong && (direction === 'bull' ? c.close > swing.price : c.close < swing.price)) {
+            if (j > after) return { start: swing.index, end: j, price: swing.price, direction };
+            break;
+          }
+        }
+      }
+      return null;
+    };
+    const bull = o.bias !== 'Bear' ? findBreak(highs, 'bull') : null, bear = o.bias !== 'Bull' ? findBreak(lows, 'bear', bull?.end ?? -1) : null;
+    const bos = bear && (!bull || bear.end > bull.end) ? bear : bull;
+    if (!bos) return { labels, fractals, gaps: gaps.slice(-200), bos: null, fib: null, liquidity: null };
+    let liquidity = null;
+    for (const pivot of (bos.direction === 'bull' ? liquidityLows : liquidityHighs).slice(0, 50)) {
+      if (pivot.index > bos.end) continue;
+      for (let i = pivot.index + 1; i <= bos.end; i++) {
+        if (bos.direction === 'bull' ? candles[i].low < pivot.price : candles[i].high > pivot.price) {
+          liquidity = { start: pivot.index, end: i, price: pivot.price };
           break;
         }
       }
+      if (liquidity) break;
     }
-    return null;
+    const opposite = (bos.direction === 'bull' ? lows : highs).find(p => p.index < bos.end);
+    if (!opposite) return { labels, fractals, gaps: gaps.slice(-200), bos, fib: null, liquidity };
+    const extremeIndex = findFibExtreme(candles, bos.end, bos.direction);
+    const zero = bos.direction === 'bull' ? candles[extremeIndex].high : candles[extremeIndex].low;
+    const one = opposite.price;
+    const fib = { start: opposite.index, extremeIndex, zero, one, level: zero + o.fibRatio * (one - zero) };
+    const tolerance = Math.abs(one - zero) * o.fvgTolerance / 100;
+    return { labels, fractals, gaps: gaps.slice(-200).filter(g => (!o.fvgActiveLeg || g.start >= fib.start) && (!o.fvgNearFib || (g.bottom <= fib.level + tolerance && g.top >= fib.level - tolerance))), bos, fib, liquidity };
   };
-  const bull = o.bias !== 'Bear' ? findBreak(highs, 'bull') : null, bear = o.bias !== 'Bull' ? findBreak(lows, 'bear', bull?.end ?? -1) : null;
-  const bos = bear && (!bull || bear.end > bull.end) ? bear : bull;
-  if (!bos) return { labels, fractals, gaps: gaps.slice(-200), bos: null, fib: null, liquidity: null };
-  let liquidity = null;
-  for (const pivot of (bos.direction === 'bull' ? liquidityLows : liquidityHighs).slice(0, 50)) {
-    if (pivot.index > bos.end) continue;
-    for (let i = pivot.index + 1; i <= bos.end; i++) {
-      if (bos.direction === 'bull' ? candles[i].low < pivot.price : candles[i].high > pivot.price) {
-        liquidity = { start: pivot.index, end: i, price: pivot.price };
-        break;
-      }
-    }
-    if (liquidity) break;
-  }
-  const opposite = (bos.direction === 'bull' ? lows : highs).find(p => p.index < bos.end);
-  if (!opposite) return { labels, fractals, gaps: gaps.slice(-200), bos, fib: null, liquidity };
-  const extremeIndex = findFibExtreme(candles, bos.end, bos.direction);
-  const zero = bos.direction === 'bull' ? candles[extremeIndex].high : candles[extremeIndex].low;
-  const one = opposite.price;
-  const fib = { start: opposite.index, extremeIndex, zero, one, level: zero + o.fibRatio * (one - zero) };
-  const tolerance = Math.abs(one - zero) * o.fvgTolerance / 100;
-  return { labels, fractals, gaps: gaps.slice(-200).filter(g => (!o.fvgActiveLeg || g.start >= fib.start) && (!o.fvgNearFib || (g.bottom <= fib.level + tolerance && g.top >= fib.level - tolerance))), bos, fib, liquidity };
 }
 
 export function findFibExtreme(candles, start, direction) {

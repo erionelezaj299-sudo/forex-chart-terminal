@@ -7,7 +7,7 @@ export function validPosition(type, points) {
 }
 
 export function createDrawings({ chart, series, canvas, tool, undo, remove, status, getData, getInterval, getReplayTime }) {
-  let context = '', drawings = [], points = [], hover = null, selected = null, drag = null;
+  let context = '', drawings = [], points = [], hover = null, selected = null, drag = null, drawPending = false;
   const surface = canvas.parentElement;
   const isPosition = drawing => drawing && (drawing.type === 'long' || drawing.type === 'short');
   const creationCount = type => type === 'long' || type === 'short' ? 2 : pointCounts[type];
@@ -81,42 +81,48 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, stat
     }
     if (drawing.type === 'long' || drawing.type === 'short') {
       const left = Math.min(a.x, b.x), w = Math.abs(b.x - a.x);
-      ctx.fillStyle = '#26a69a33'; ctx.fillRect(left, Math.min(a.y, c.y), w, Math.abs(c.y - a.y));
-      ctx.fillStyle = '#ef535033'; ctx.fillRect(left, Math.min(a.y, b.y), w, Math.abs(b.y - a.y));
-      ctx.strokeStyle = '#66778b'; line(left, a.y, left + w, a.y);
-      ctx.strokeStyle = '#ef5350'; line(left, b.y, left + w, b.y);
-      ctx.strokeStyle = '#26a69a'; line(left, c.y, left + w, c.y);
-      ctx.strokeStyle = '#66778b';
-      line(left, Math.min(b.y, c.y), left, Math.max(b.y, c.y));
-      line(left + w, Math.min(b.y, c.y), left + w, Math.max(b.y, c.y));
+      ctx.fillStyle = '#d9d9d9cc'; ctx.fillRect(left, Math.min(a.y, c.y), w, Math.abs(c.y - a.y));
+      ctx.fillStyle = '#b7b7b7bb'; ctx.fillRect(left, Math.min(a.y, b.y), w, Math.abs(b.y - a.y));
+      ctx.strokeStyle = '#a4a4a4'; ctx.lineWidth = 1;
+      line(left, a.y, left + w, a.y);
+      line(left, b.y, left + w, b.y);
+      line(left, c.y, left + w, c.y);
       if (drawing === selected) {
         const [entry, stop, target] = drawing.points.map(p => p.price);
         const risk = Math.abs(entry - stop), reward = Math.abs(target - entry);
-        const price = n => Number(n.toPrecision(7)).toString();
-        ctx.font = '11px sans-serif';
-        const label = (text, y, background, color) => {
-          const labelWidth = ctx.measureText(text).width + 8;
+        const formatter = series.priceFormatter?.();
+        const price = n => formatter ? formatter.format(n) : Number(n.toPrecision(6)).toString();
+        const latest = getData()[getData().length - 1]?.close;
+        const move = Number.isFinite(latest) ? (latest - entry) * (drawing.type === 'long' ? 1 : -1) : null;
+        ctx.font = '12px sans-serif';
+        const label = (lines, y) => {
+          const labelWidth = Math.max(...lines.map(text => ctx.measureText(text).width)) + 12;
+          const labelHeight = lines.length * 15 + 4;
           const x = Math.max(0, Math.min(width - labelWidth, left + (w - labelWidth) / 2));
-          const top = Math.max(0, Math.min(height - 16, y));
-          ctx.fillStyle = background; ctx.fillRect(x, top, labelWidth, 16);
-          ctx.fillStyle = color; ctx.fillText(text, x + 4, top + 12);
+          const top = Math.max(0, Math.min(height - labelHeight, y));
+          ctx.fillStyle = '#999999'; ctx.fillRect(x, top, labelWidth, labelHeight);
+          ctx.fillStyle = '#ffffff';
+          lines.forEach((text, i) => ctx.fillText(text, x + 6, top + 14 + i * 15));
         };
-        label(`Target ${price(target)}  +${(reward / entry * 100).toFixed(2)}%`, c.y + (c.y < a.y ? 1 : -17), '#d9f3ed', '#167867');
-        label(`Entry ${price(entry)}  R:R ${risk ? (reward / risk).toFixed(2) : '—'}`, a.y - 8, '#eef2f6', '#34495e');
-        label(`Stop ${price(stop)}  -${(risk / entry * 100).toFixed(2)}%`, b.y + (b.y < a.y ? 1 : -17), '#fbe2e1', '#b53838');
+        label([`Target: ${price(reward)} (${(reward / entry * 100).toFixed(2)}%)`], c.y + (c.y < a.y ? -24 : 5));
+        label([`Price move: ${move === null ? '—' : `${move >= 0 ? '+' : '-'}${price(Math.abs(move))}`}`, `Risk/reward ratio: ${risk ? (reward / risk).toFixed(2) : '—'}`], a.y + (drawing.type === 'long' ? 7 : -41));
+        label([`Stop: ${price(risk)} (${(risk / entry * 100).toFixed(2)}%)`], b.y + (b.y < a.y ? -24 : 5));
         const handles = positionHandles(xy);
-        ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#376ed0'; ctx.lineWidth = 2;
-        for (const handle of Object.values(handles)) {
-          ctx.beginPath(); ctx.arc(handle.x, handle.y, 4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#2962ff'; ctx.lineWidth = 2;
+        for (const [name, handle] of Object.entries(handles)) {
+          if (name === 'entry') {
+            ctx.beginPath(); ctx.arc(handle.x, handle.y, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          } else {
+            ctx.fillRect(handle.x - 6, handle.y - 6, 12, 12); ctx.strokeRect(handle.x - 6, handle.y - 6, 12, 12);
+          }
         }
       }
     }
   }
   function positionHandles([a, b, c]) {
-    const middle = (a.x + b.x) / 2;
     return {
-      entry: { x: middle, y: a.y }, stop: { x: middle, y: b.y },
-      target: { x: middle, y: c.y }, width: { x: b.x, y: a.y },
+      entry: { x: a.x, y: a.y }, stop: { x: a.x, y: b.y },
+      target: { x: a.x, y: c.y }, width: { x: b.x, y: a.y },
     };
   }
   function newPosition(type, entry, edge) {
@@ -200,12 +206,19 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, stat
         (isPosition(drag.drawing) && ((next[1].time - next[0].time) * (drag.original[1].time - drag.original[0].time) <= 0 ||
         !validPosition(drag.drawing.type, next)))) return;
     drag.drawing.points = next;
-    draw();
+    scheduleDraw();
+  }
+  function scheduleDraw() {
+    if (drawPending) return;
+    if (typeof requestAnimationFrame !== 'function') { draw(); return; }
+    drawPending = true;
+    requestAnimationFrame(() => { drawPending = false; draw(); });
   }
   function draw() {
     const rect = canvas.getBoundingClientRect(), ratio = window.devicePixelRatio || 1;
-    canvas.width = Math.round(rect.width * ratio); canvas.height = Math.round(rect.height * ratio);
-    const ctx = canvas.getContext('2d'); ctx.scale(ratio, ratio);
+    const width = Math.round(rect.width * ratio), height = Math.round(rect.height * ratio);
+    if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+    const ctx = canvas.getContext('2d'); ctx.setTransform(ratio, 0, 0, ratio, 0, 0); ctx.clearRect(0, 0, rect.width, rect.height);
     for (const item of drawings) render(ctx, item, rect.width, rect.height);
     if (selected && !isPosition(selected) && visible(selected)) {
       ctx.fillStyle = '#fff'; ctx.strokeStyle = '#376ed0'; ctx.lineWidth = 2;
@@ -241,7 +254,7 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, stat
     selected = hit.drawing;
     drag = { ...hit, start, original: copyPoints(hit.drawing), pointerId: event.pointerId };
     surface.setPointerCapture(event.pointerId);
-    say(isPosition(hit.drawing) ? 'Drag the center handles to adjust entry, stop or target; drag the right handle for width, or the shaded area to move. Esc cancels.' : 'Drag the drawing to move it or its handles to adjust it. Esc cancels; Delete removes it.');
+    say(isPosition(hit.drawing) ? 'Drag the left handles to adjust entry, stop or target; drag the right handle for width, or the shaded area to move. Esc cancels.' : 'Drag the drawing to move it or its handles to adjust it. Esc cancels; Delete removes it.');
     draw();
   }, true);
   surface.addEventListener('pointermove', event => {
@@ -265,7 +278,7 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, stat
     if (!drag || event.pointerId !== drag.pointerId) return;
     cancelDrag(); draw();
   });
-  canvas.addEventListener('pointermove', event => { hover = point(event); draw(); });
+  canvas.addEventListener('pointermove', event => { if (points.length) { hover = point(event); scheduleDraw(); } });
   canvas.addEventListener('pointerdown', event => {
     if (event.button !== 0 || !pointCounts[tool.value]) return;
     const p = point(event);

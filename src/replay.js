@@ -42,9 +42,6 @@ export function replaySnapshot(candles, index, higher, minute, interval, provide
   const visible = candles.slice(0, index + 1);
   const cutoff = candleEnd(visible[visible.length - 1].time, interval, provider);
   if (cutoff === null) throw new Error('Unable to determine replay candle close.');
-  const closed = (bars, timeframe) => bars?.filter(bar => {
-    const end = candleEnd(bar.time, timeframe, provider);
-    return end !== null && end <= cutoff;
-  }) ?? null;
+  const closed = (bars, timeframe) => bars?.length ? bars.slice(0, replayIndexClosedAt(bars, cutoff, timeframe, provider) + 1) : bars ?? null;
   return { visible, cutoff, higher: higher.map((bars, i) => closed(bars, i === 0 ? '4h' : '1day')), minute: closed(minute, '1min') };
 }

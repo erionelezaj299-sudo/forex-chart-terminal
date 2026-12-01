@@ -47,6 +47,15 @@ test('replay limits chart, higher-timeframe and minute inputs to completed bars'
   assert.throws(() => replaySnapshot(candles, 3, higher, minutes, '4h', 'biquote'), /position/);
 });
 
+test('large replay snapshots keep only closed higher-timeframe bars, including empty ranges', () => {
+  const hourly = Array.from({ length: 10000 }, (_, i) => ({ time: i * 3600, open: 1, high: 2, low: 0.5, close: 1.5 }));
+  const higher = Array.from({ length: 2500 }, (_, i) => ({ ...hourly[i * 4] }));
+  const result = replaySnapshot(hourly, 100, [higher, null], null, '1h', 'archive');
+  assert.equal(result.higher[0].length, 25);
+  assert.equal(result.higher[1], null);
+  assert.equal(replaySnapshot(hourly, 0, [higher, []], null, '1h', 'archive').higher[0].length, 0);
+});
+
 test('replay respects the OANDA daily DST boundary', () => {
   const daily = [bar('2024-03-08T22:00:00Z'), bar('2024-03-09T22:00:00Z')];
   const result = replaySnapshot(daily, 1, [null, daily], null, '1day', 'oanda');
