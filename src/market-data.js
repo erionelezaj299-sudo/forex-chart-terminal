@@ -1,3 +1,4 @@
+import { aggregateSessionCandles } from './candle-clock.js?v=20261201b';
 import { parseCandles } from './indicator.js';
 import { fetchOandaCandles, fetchOandaQuotes } from './oanda.js';
 
@@ -23,12 +24,23 @@ export function parseBiquoteCandles(payload, symbol, timeframe) {
   }));
 }
 
+async function fetchBiquoteCandles(symbol, timeframe, size, signal) {
+  const params = new URLSearchParams({ interval: BIQUOTE_INTERVALS[timeframe], limit: String(Math.min(size, 1000)) });
+  const response = await fetch(`https://biquote.io/api/${encodeURIComponent(symbol)}/ohlc?${params}`, { signal });
+  if (!response.ok) throw new Error(`biquote returned HTTP ${response.status}.`);
+  const json = await response.json();
+  if (json.status === 'error' || json.code) throw new Error(json.message || 'The data provider rejected the request.');
+  return parseBiquoteCandles(json, symbol, timeframe);
+}
+
 export async function fetchCandles(source, symbol, timeframe, key, signal, size = 500) {
   if (source === 'oanda') return fetchOandaCandles(key, symbol, timeframe, signal, size);
+  if (source === 'biquote' && (timeframe === '4h' || timeframe === '1day')) {
+    return aggregateSessionCandles(await fetchBiquoteCandles(symbol, '1h', 1000, signal), timeframe);
+  }
   let url;
   if (source === 'biquote') {
-    const params = new URLSearchParams({ interval: BIQUOTE_INTERVALS[timeframe], limit: String(Math.min(size, 1000)) });
-    url = `https://biquote.io/api/${encodeURIComponent(symbol)}/ohlc?${params}`;
+    return fetchBiquoteCandles(symbol, timeframe, size, signal);
   } else if (source === 'twelvedata') {
     const params = new URLSearchParams({ symbol: `${symbol.slice(0, 3)}/${symbol.slice(3)}`, interval: timeframe, outputsize: String(size), timezone: 'UTC', apikey: key });
     url = `https://api.twelvedata.com/time_series?${params}`;

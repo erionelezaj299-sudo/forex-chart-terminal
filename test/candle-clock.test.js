@@ -1,10 +1,35 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { candleEnd, candleCountdown } from '../src/candle-clock.js';
+import { aggregateSessionCandles, candleCountdown, candleEnd, nextTradingViewClose, tradingViewCandleOpen, updateSessionCandle } from '../src/candle-clock.js';
 
-test('candle clock uses the selected interval and marks an expired candle', () => {
-  assert.equal(candleCountdown(1000, '5min', 'biquote', 1038), 'Candle closes in 04:22');
-  assert.equal(candleCountdown(1000, '5min', 'biquote', 1300), 'Candle closed · awaiting next');
+test('candle countdown matches TradingView forex session closes', () => {
+  const now = Date.parse('2026-12-01T20:34:15Z') / 1000;
+  assert.equal(nextTradingViewClose(now, '4h'), Date.parse('2026-12-01T22:00:00Z') / 1000);
+  assert.equal(candleCountdown('4h', now), '01:25:45');
+  assert.equal(nextTradingViewClose(Date.parse('2024-07-15T19:00:00Z') / 1000, '4h'), Date.parse('2024-07-15T21:00:00Z') / 1000);
+  assert.equal(nextTradingViewClose(Date.parse('2026-12-01T20:34:15Z') / 1000, '1day'), Date.parse('2026-12-01T22:00:00Z') / 1000);
+  assert.equal(candleCountdown('5min', 1038), '00:02:42');
+  assert.equal(candleCountdown('4h', Date.parse('2026-12-04T22:30:00Z') / 1000), 'Market closed');
+});
+
+test('4h and daily bars use the 17:00 New York session, including daylight saving', () => {
+  const hourly = [
+    { time: Date.parse('2026-12-01T18:00:00Z') / 1000, open: 1.08591, high: 1.08668, low: 1.0859, close: 1.08632, volume: 10 },
+    { time: Date.parse('2026-12-01T19:00:00Z') / 1000, open: 1.08632, high: 1.08643, low: 1.08576, close: 1.08605, volume: 20 },
+    { time: Date.parse('2026-12-01T20:00:00Z') / 1000, open: 1.08604, high: 1.08658, low: 1.086, close: 1.08653, volume: 4 },
+  ];
+  const [bar] = aggregateSessionCandles(hourly, '4h');
+  assert.equal(bar.time, Date.parse('2026-12-01T18:00:00Z') / 1000);
+  assert.equal(bar.open, 1.08591);
+  assert.equal(bar.high, 1.08668);
+  assert.equal(bar.low, 1.08576);
+  assert.equal(bar.close, 1.08653);
+  assert.equal(bar.volume, 34);
+  assert.equal(tradingViewCandleOpen(Date.parse('2026-12-06T22:30:00Z') / 1000, '4h'), Date.parse('2026-12-06T22:00:00Z') / 1000);
+  assert.equal(tradingViewCandleOpen(Date.parse('2026-12-01T20:34:15Z') / 1000, '1day'), Date.parse('2026-11-30T22:00:00Z') / 1000);
+  const candles = [{ time: bar.time, open: bar.open, high: bar.high, low: bar.low, close: bar.close }];
+  assert.equal(updateSessionCandle(candles, { time: bar.time + 60, price: 1.087 }, '4h').close, 1.087);
+  assert.equal(updateSessionCandle(candles, { time: Date.parse('2026-12-04T23:00:00Z') / 1000, price: 1.08 }, '4h'), null);
 });
 
 test('OANDA daily close respects New York daylight-saving changes', () => {

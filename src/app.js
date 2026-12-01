@@ -1,10 +1,10 @@
 import { calculateStructure, calculateVolumeProfile, calculateHigherTimeframeRange, higherTimeframeStatus, profileCandles, DEFAULT_SETTINGS } from './indicator.js?v=20261201a';
-import { fetchCandles, fetchWatchlistQuotes } from './market-data.js?v=20261126d';
+import { fetchCandles, fetchWatchlistQuotes } from './market-data.js?v=20261201b';
 import { parseLiveTick, updateCurrentCandle } from './live-data.js';
 import { drawStructureLine } from './overlays.js';
 import { GROUPS } from './settings.js?v=20261201a';
 import { fetchOandaInstruments, streamOandaQuotes } from './oanda.js';
-import { candleEnd, candleCountdown } from './candle-clock.js';
+import { candleEnd, candleCountdown, updateSessionCandle } from './candle-clock.js?v=20261201b';
 import { createDrawings } from './drawings.js?v=20261126g';
 import { replayableCandles, replaySnapshot } from './replay.js?v=20261126f';
 
@@ -73,8 +73,9 @@ function setProfileStatus(value) {
   $('vp-quality').textContent = `Profile: ${value.toLowerCase()}`;
 }
 function setHistoryStatus(candles) {
+  const aligned = provider === 'biquote' && (interval === '4h' || interval === '1day');
   $('history-status').textContent = candles.length
-    ? `${candles.length.toLocaleString()} bars · from ${new Date(candles[0].time * 1000).toISOString().slice(0, 10)} UTC`
+    ? `${candles.length.toLocaleString()} bars · from ${new Date(candles[0].time * 1000).toISOString().slice(0, 10)} UTC${aligned ? ' · New York session' : ''}`
     : 'History unavailable';
 }
 function setStructureStatus(result) {
@@ -235,7 +236,7 @@ async function load({ background = false } = {}) {
     minuteCandles = minute;
     const price = source !== 'twelvedata' && latestTick ? latestTick.price : options.use1mPrice && minute?.length ? minute[minute.length - 1].close : last.close;
     const details = [];
-    if (source === 'biquote') details.push('biquote prices and 4H candle timing differ from TradingView ICE.');
+    if (source === 'biquote') details.push('Prices are biquote mid quotes, not TradingView FXCM. 4H and daily bars close on the 17:00 New York session, the same clock as TradingView forex. That history is limited to biquote’s hourly window.');
     if (options.use1mPrice && !minute) details.push(`1m price unavailable; using chart close${outcomes[2].reason ? ` (${outcomes[2].reason.message})` : ''}.`);
     outcomes.slice(0, 2).forEach((outcome, i) => {
       const element = $(i === 0 ? 'pd-4h' : 'pd-1d');
@@ -388,8 +389,9 @@ function updateProviderFields() {
 }
 function updateCandleClock() {
   if (!$('candle-clock')) return;
-  if (replay) { $('candle-clock').textContent = 'Historical replay'; return; }
-  $('candle-clock').textContent = data.length ? candleCountdown(data[data.length - 1].time, interval, provider) : 'Candle close unavailable';
+  if (replay) { $('candle-clock').textContent = 'Historical replay'; $('candle-clock').title = ''; return; }
+  $('candle-clock').title = 'Countdown to the TradingView forex session close.';
+  $('candle-clock').textContent = candleCountdown(interval);
 }
 function updateOandaStatus() {
   if (provider !== 'oanda' || replay) return;
@@ -464,7 +466,7 @@ function updateStreamStatus() {
 }
 function applyTick(tick) {
   if (replay || provider !== 'biquote' || tick.symbol !== select.value || Date.now() / 1000 - tick.time > 30) return;
-  const updated = updateCurrentCandle(data, tick, intervalSeconds[interval]);
+  const updated = interval === '4h' || interval === '1day' ? updateSessionCandle(data, tick, interval) : updateCurrentCandle(data, tick, intervalSeconds[interval]);
   if (!updated) return;
   if (updated.time === data[data.length - 1].time) data[data.length - 1] = updated;
   else data.push(updated);
@@ -476,7 +478,7 @@ function applyTick(tick) {
   if (prev) $('price-change').textContent = `${tick.price >= prev.close ? '+' : ''}${((tick.price / prev.close - 1) * 100).toFixed(2)}% vs previous candle`;
   for (let i = 0; i < 2; i++) {
     if (!htfCandles[i] || !options.premiumEnabled) continue;
-    const candles = htfCandles[i], bar = updateCurrentCandle(candles, tick, i === 0 ? 14400 : 86400);
+    const candles = htfCandles[i], bar = updateSessionCandle(candles, tick, i === 0 ? '4h' : '1day');
     if (!bar) continue;
     if (bar.time === candles[candles.length - 1].time) candles[candles.length - 1] = bar; else candles.push(bar);
     const range = calculateHigherTimeframeRange(candles, i === 0 ? Math.max(2, options.sensitivity4h - 1) : options.sensitivity1d, options.closeThreshold);
