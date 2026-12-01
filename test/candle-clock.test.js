@@ -43,3 +43,19 @@ test('OANDA daily close respects New York daylight-saving changes', () => {
     assert.equal(candleEnd(Date.parse(start) / 1000, '1day', 'oanda'), Date.parse(end) / 1000);
   }
 });
+
+test('complete archive sessions follow New York hours through daylight saving and omit missing hours', () => {
+  for (const [start, expected] of [['2024-03-10T21:00:00Z', '2024-03-10T21:00:00Z'], ['2024-11-03T22:00:00Z', '2024-11-03T22:00:00Z']]) {
+    const time = Date.parse(start) / 1000;
+    const hourly = Array.from({ length: 24 }, (_, i) => ({ time: time + i * 3600, open: 1 + i, high: 2 + i, low: 0.5 + i, close: 1.5 + i }));
+    const fourHour = aggregateSessionCandles(hourly, '4h', { requireComplete: true });
+    const daily = aggregateSessionCandles(hourly, '1day', { requireComplete: true });
+    assert.equal(fourHour.length, 6);
+    assert.equal(daily.length, 1);
+    assert.equal(daily[0].time, Date.parse(expected) / 1000);
+    assert.equal(daily[0].close, hourly[23].close);
+    assert.equal(candleEnd(daily[0].time, '1day', 'archive'), time + 86400);
+    assert.equal(aggregateSessionCandles(hourly.filter((_, i) => i !== 5), '4h', { requireComplete: true }).length, 5);
+    assert.equal(aggregateSessionCandles(hourly.slice(0, 23), '1day', { requireComplete: true }).length, 0);
+  }
+});

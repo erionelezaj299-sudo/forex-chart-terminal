@@ -1,4 +1,4 @@
-import { aggregateSessionCandles, mergeProviderHistory } from './candle-clock.js?v=20261201c';
+import { aggregateSessionCandles, mergeProviderHistory } from './candle-clock.js?v=20261201g';
 import { parseCandles } from './indicator.js';
 import { fetchOandaCandles, fetchOandaQuotes } from './oanda.js';
 

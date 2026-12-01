@@ -1,4 +1,4 @@
-import { candleEnd } from './candle-clock.js';
+import { candleEnd } from './candle-clock.js?v=20261201g';
 
 export function replayViewport(range, previousLength, nextLength) {
   if (!range) return null;
@@ -15,6 +15,19 @@ export function replayIndexAt(candles, time) {
     else high = mid;
   }
   return Math.max(0, low - 1);
+}
+
+export function replayIndexClosedAt(candles, time, interval, provider) {
+  if (!candles.length || !Number.isFinite(time)) throw new RangeError('Invalid replay date.');
+  let low = 0, high = candles.length;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    const end = candleEnd(candles[mid].time, interval, provider);
+    if (end === null) throw new Error('Unable to determine replay candle close.');
+    if (end <= time) low = mid + 1;
+    else high = mid;
+  }
+  return low - 1;
 }
 
 export function replayableCandles(candles, interval, provider, now = Date.now() / 1000) {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { replayableCandles, replaySnapshot, replayViewport, replayIndexAt } from '../src/replay.js';
+import { replayableCandles, replaySnapshot, replayViewport, replayIndexAt, replayIndexClosedAt } from '../src/replay.js';
 
 const time = value => Date.parse(value) / 1000;
 const bar = value => ({ time: time(value), open: 1, high: 2, low: 0.5, close: 1.5 });
@@ -18,6 +18,13 @@ test('jumping to a replay date picks the latest available bar without looking ah
   assert.equal(replayIndexAt(candles, time('2023-01-05T00:00:00Z')), 1);
   assert.equal(replayIndexAt(candles, time('2023-01-06T00:00:00Z')), 2);
   assert.throws(() => replayIndexAt([], 1));
+});
+
+test('switching replay timeframes selects a candle closed by the previous replay cutoff', () => {
+  const candles = [bar('2021-05-31T17:00:00Z'), bar('2021-05-31T21:00:00Z'), bar('2021-06-01T01:00:00Z')];
+  assert.equal(replayIndexClosedAt(candles, time('2021-06-01T00:15:00Z'), '4h', 'archive'), 0);
+  assert.equal(replayIndexClosedAt(candles, time('2021-06-01T01:00:00Z'), '4h', 'archive'), 1);
+  assert.equal(replayIndexClosedAt(candles, time('2021-05-31T17:00:00Z'), '4h', 'archive'), -1);
 });
 
 test('replay excludes the still-forming candle and takes a snapshot', () => {

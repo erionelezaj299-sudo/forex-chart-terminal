@@ -104,22 +104,31 @@ export function mergeProviderHistory(nativeCandles, sessionCandles, interval) {
   return [...nativeCandles.filter(candle => candle.time + duration <= first), ...sessionCandles];
 }
 
-export function aggregateSessionCandles(candles, interval) {
+export function aggregateSessionCandles(candles, interval, { requireComplete = false } = {}) {
+  const duration = sessionSeconds[interval];
+  if (!duration) throw new Error('Unsupported session timeframe.');
   const buckets = new Map();
   for (const candle of [...candles].sort((a, b) => a.time - b.time)) {
-    const open = tradingViewCandleOpen(candle.time, interval);
-    if (open === null) continue;
-    const existing = buckets.get(open);
-    if (!existing) {
-      buckets.set(open, { time: open, open: candle.open, high: candle.high, low: candle.low, close: candle.close, volume: candle.volume });
+    const fields = nyFields(candle.time * 1000);
+    const minuteOfDay = fields.hour * 60 + fields.minute + fields.second / 60;
+    if (fields.weekday === 6 || (fields.weekday === 0 && minuteOfDay < 1020) || (fields.weekday === 5 && minuteOfDay >= 1020)) continue;
+    const wall = Date.UTC(fields.year, fields.month - 1, fields.day, fields.hour, fields.minute, fields.second) / 1000;
+    const open = Math.floor((wall - 17 * 3600) / duration) * duration + 17 * 3600 - (wall - candle.time);
+    let bucket = buckets.get(open);
+    if (!bucket) {
+      bucket = { candle: { time: open, open: candle.open, high: candle.high, low: candle.low, close: candle.close, volume: candle.volume }, count: 1, contiguous: candle.time === open };
+      buckets.set(open, bucket);
       continue;
     }
+    const existing = bucket.candle;
+    bucket.contiguous &&= candle.time === open + bucket.count * 3600;
+    bucket.count++;
     existing.high = Math.max(existing.high, candle.high);
     existing.low = Math.min(existing.low, candle.low);
     existing.close = candle.close;
     existing.volume = existing.volume === undefined || candle.volume === undefined ? undefined : existing.volume + candle.volume;
   }
-  return [...buckets.values()];
+  return [...buckets.values()].filter(bucket => !requireComplete || (bucket.contiguous && bucket.count === duration / 3600)).map(bucket => bucket.candle);
 }
 
 export function updateSessionCandle(candles, tick, interval) {
@@ -136,7 +145,7 @@ export function updateSessionCandle(candles, tick, interval) {
 
 export function candleEnd(time, interval, provider) {
   if (!Number.isFinite(time) || !seconds[interval]) return null;
-  if (provider === 'oanda' && interval === '1day') {
+  if ((provider === 'oanda' || provider === 'archive') && interval === '1day') {
     for (let hours = 22; hours <= 26; hours++) {
       const candidate = time + hours * 3600;
       const fields = nyFields(candidate * 1000);
