@@ -1,5 +1,11 @@
 import { candleEnd } from './candle-clock.js?v=20261201g';
 
+export function replayPickIndex(logical, visibleLength) {
+  if (!Number.isFinite(logical) || !Number.isInteger(visibleLength) || visibleLength < 1) return null;
+  const index = Math.round(logical);
+  return index >= 0 && index < visibleLength ? index : null;
+}
+
 export function replayViewport(range, previousLength, nextLength) {
   if (!range) return null;
   const shift = nextLength - previousLength;

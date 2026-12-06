@@ -1,9 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { replayableCandles, replaySnapshot, replayViewport, replayIndexAt, replayIndexClosedAt } from '../src/replay.js';
+import { replayableCandles, replaySnapshot, replayViewport, replayIndexAt, replayIndexClosedAt, replayPickIndex } from '../src/replay.js';
 
 const time = value => Date.parse(value) / 1000;
 const bar = value => ({ time: time(value), open: 1, high: 2, low: 0.5, close: 1.5 });
+
+test('replay bar picker accepts only visible candle indices', () => {
+  assert.equal(replayPickIndex(5.2, 10), 5);
+  assert.equal(replayPickIndex(9.49, 10), 9);
+  assert.equal(replayPickIndex(9.5, 10), null);
+  assert.equal(replayPickIndex(-0.6, 10), null);
+  assert.equal(replayPickIndex(null, 10), null);
+  assert.equal(replayPickIndex(0, 0), null);
+});
 
 test('replay keeps the viewport width and offset when the replay position changes', () => {
   const range = { from: 100.5, to: 150.5 };

@@ -178,6 +178,9 @@
 #position-opacity-control{display:flex;align-items:center;gap:5px;white-space:nowrap}
 #position-opacity-control[hidden]{display:none}
 #position-opacity{width:80px;accent-color:#bca447}
+#replay-picker{position:absolute;inset:0;z-index:7;cursor:crosshair;touch-action:none}
+#replay-picker[hidden]{display:none}
+#replay-pick[aria-pressed=true]{background:#292f29;color:#fff}
 @media(max-width:720px){
   .terminal{height:auto;min-height:100vh;padding:0 6px 6px}
   .workspace-header{height:20px}

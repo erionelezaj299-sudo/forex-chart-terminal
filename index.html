@@ -8,10 +8,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261201i">
+  <link rel="stylesheet" href="styles.css?v=20261206a">
   <script src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js" defer></script>
-  <script type="module" src="./src/app.js?v=20261201i"></script>
+  <script type="module" src="./src/app.js?v=20261206a"></script>
 </head>
 <body>
   <main class="layout">
@@ -29,7 +29,8 @@
           <button id="replay-prev" type="button" title="Previous bar" aria-label="Previous bar">◀</button>
           <button id="replay-play" type="button" aria-label="Play replay">▶ Play</button>
           <button id="replay-next" type="button" title="Next bar" aria-label="Next bar">▶|</button>
-          <label for="replay-speed">Speed</label><select id="replay-speed"><option value="1500">1×</option><option value="750">2×</option><option value="300">5×</option></select>
+          <button id="replay-pick" type="button" aria-pressed="false" title="Choose a visible candle to replay from">Pick bar</button>
+          <label for="replay-speed">Speed</label><select id="replay-speed"><option value="3000">0.5×</option><option value="1500" selected>1×</option><option value="750">2×</option><option value="300">5×</option><option value="150">10×</option></select>
           <label class="sr-only" for="replay-position">Replay position</label><input id="replay-position" type="range" min="0" max="0" value="0">
           <label for="replay-date">Date (UTC)</label><input id="replay-date" type="date" aria-label="Jump to replay date">
           <span id="replay-time" aria-live="polite"></span>
@@ -38,10 +39,13 @@
         </div>
         <div class="terminal-body">
           <div class="drawing-rail" aria-label="Drawing tools">
-            <select id="drawing-tool" hidden aria-hidden="true" tabindex="-1"><option value="cursor">Cursor</option><option value="trend">Trend line</option><option value="horizontal">Horizontal line</option><option value="vertical">Vertical line</option><option value="rectangle">Rectangle</option><option value="fib">Fib retracement</option><option value="long">Long position</option><option value="short">Short position</option></select>
+            <select id="drawing-tool" hidden aria-hidden="true" tabindex="-1"><option value="cursor">Cursor</option><option value="trend">Trend line</option><option value="ray">Ray</option><option value="extended">Extended line</option><option value="horizontal">Horizontal line</option><option value="horizontalRay">Horizontal ray</option><option value="vertical">Vertical line</option><option value="rectangle">Rectangle</option><option value="fib">Fib retracement</option><option value="long">Long position</option><option value="short">Short position</option></select>
             <button type="button" data-drawing="cursor" title="Cursor" aria-label="Cursor" aria-pressed="true">⌖</button>
             <button type="button" data-drawing="trend" title="Trend line" aria-label="Trend line" aria-pressed="false">╱</button>
+            <button type="button" data-drawing="ray" title="Ray" aria-label="Ray" aria-pressed="false">↗</button>
+            <button type="button" data-drawing="extended" title="Extended line" aria-label="Extended line" aria-pressed="false">⤢</button>
             <button type="button" data-drawing="horizontal" title="Horizontal line" aria-label="Horizontal line" aria-pressed="false">━</button>
+            <button type="button" data-drawing="horizontalRay" title="Horizontal ray" aria-label="Horizontal ray" aria-pressed="false">→</button>
             <button type="button" data-drawing="vertical" title="Vertical line" aria-label="Vertical line" aria-pressed="false">│</button>
             <button type="button" data-drawing="fib" title="Fib retracement" aria-label="Fib retracement" aria-pressed="false">☷</button>
             <button type="button" data-drawing="rectangle" title="Rectangle" aria-label="Rectangle" aria-pressed="false">□</button>
@@ -55,6 +59,7 @@
             <div class="chart-heading"><div class="instrument-heading"><strong id="pair-title">EURUSD</strong><span class="pair-tag">FOREX</span><span id="pair-description">Euro / US Dollar · 4 hours</span></div><div class="chart-price"><strong id="last-price">—</strong><span id="price-change">Connect data to begin</span></div></div>
             <div class="chart-shell">
               <div id="chart"></div><canvas id="overlays" aria-hidden="true"></canvas><canvas id="drawings" aria-label="Drawing area"></canvas>
+              <div id="replay-picker" hidden aria-label="Choose a visible replay candle"></div>
               <span id="candle-clock" hidden></span>
               <div class="chart-message" id="chart-message"><div class="message-icon">↗</div><strong>Your chart is ready</strong><span>Connect your market data to start exploring.</span><button id="connect-button">Connect data <span>↗</span></button></div>
             </div>

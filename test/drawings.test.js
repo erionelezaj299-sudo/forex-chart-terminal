@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createDrawings, validPosition } from '../src/drawings.js';
+import { createDrawings, validPosition, clippedLine } from '../src/drawings.js';
 
 test('long and short drawings require correctly placed stop and target', () => {
   const points = prices => prices.map(price => ({ price }));
@@ -15,9 +15,9 @@ function harness(initial = [], replay = null) {
     constructor() { this.listeners = {}; this.style = {}; }
     addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
     dispatchEvent(event) { for (const fn of this.listeners[event.type] || []) fn(event); }
-    fire(type, x = 0, y = 0) {
+    fire(type, x = 0, y = 0, modifiers = {}) {
       const event = { type, clientX: x, clientY: y, button: 0, pointerId: 1,
-        preventDefault() { this.prevented = true; }, stopPropagation() {} };
+        preventDefault() { this.prevented = true; }, stopPropagation() {}, ...modifiers };
       this.dispatchEvent(event); return event;
     }
     setPointerCapture(id) { this.capture = id; }
@@ -49,6 +49,41 @@ function harness(initial = [], replay = null) {
 }
 
 const long = () => ({ type: 'long', points: [{ time: 120, price: 10 }, { time: 360, price: 9 }, { time: 360, price: 12 }] });
+
+test('rays and extended lines clip to the chart in either direction', () => {
+  assert.deepEqual(clippedLine({ x: 20, y: 50 }, { x: 40, y: 50 }, 100, 100, true), [{ x: 20, y: 50 }, { x: 100, y: 50 }]);
+  assert.deepEqual(clippedLine({ x: 40, y: 50 }, { x: 20, y: 50 }, 100, 100, true), [{ x: 40, y: 50 }, { x: 0, y: 50 }]);
+  assert.deepEqual(clippedLine({ x: 20, y: 50 }, { x: 40, y: 50 }, 100, 100), [{ x: 0, y: 50 }, { x: 100, y: 50 }]);
+  assert.deepEqual(clippedLine({ x: 20, y: 20 }, { x: 20, y: 40 }, 100, 100, true), [{ x: 20, y: 20 }, { x: 20, y: 100 }]);
+  assert.equal(clippedLine({ x: -20, y: 20 }, { x: -40, y: 20 }, 100, 100, true), null);
+  assert.equal(clippedLine({ x: 20, y: 20 }, { x: 20, y: 20 }, 100, 100), null);
+});
+
+test('rays can be created, selected on their extended portion, adjusted and persisted', () => {
+  for (const type of ['ray', 'extended', 'horizontalRay']) {
+    const h = harness();
+    h.tool.value = type; h.tool.dispatchEvent(new Event('change'));
+    h.canvas.fire('pointerdown', 20, 100);
+    if (type !== 'horizontalRay') h.canvas.fire('pointerdown', 50, 100);
+    assert.equal(h.saved()[0].type, type);
+    h.surface.fire('pointerdown', 100, 100);
+    h.surface.fire('pointerup', 110, 90);
+    assert.equal(h.saved()[0].points[0].price, 11);
+    assert.equal(h.saved()[0].points[0].time, 180);
+    const reloaded = harness(h.saved());
+    assert.equal(reloaded.surface.fire('pointerdown', 100, 90).prevented, true);
+  }
+});
+
+test('temporary modifier snaps without changing the persistent magnet', () => {
+  const h = harness();
+  h.tool.value = 'trend'; h.tool.dispatchEvent(new Event('change'));
+  h.canvas.fire('pointerdown', 20, 105, { ctrlKey: true });
+  h.canvas.fire('pointerdown', 50, 105);
+  assert.equal(h.saved()[0].points[0].price, 10);
+  assert.equal(h.saved()[0].points[1].price, 9.5);
+  assert.equal(h.magnet['aria-pressed'], 'false');
+});
 
 test('selected positions and other drawings can be deleted without removing others', () => {
   const trend = { type: 'trend', points: [{ time: 120, price: 15 }, { time: 360, price: 14 }] };

@@ -5,8 +5,8 @@ import { drawStructureLine, visibleIndexedItems } from './overlays.js?v=20261201
 import { GROUPS } from './settings.js?v=20261201a';
 import { fetchOandaInstruments, streamOandaQuotes } from './oanda.js';
 import { aggregateSessionCandles, candleEnd, currentCandleCountdown, updateSessionCandle } from './candle-clock.js?v=20261201g';
-import { createDrawings } from './drawings.js?v=20261201i';
-import { replayableCandles, replaySnapshot, replayViewport, replayIndexAt, replayIndexClosedAt } from './replay.js?v=20261201h';
+import { createDrawings } from './drawings.js?v=20261206a';
+import { replayableCandles, replaySnapshot, replayViewport, replayIndexAt, replayIndexClosedAt, replayPickIndex } from './replay.js?v=20261206a';
 import { fetchArchive } from './archive.js?v=20261201f';
 
 const currencies = { AUD: 'Australian Dollar', CAD: 'Canadian Dollar', CHF: 'Swiss Franc', EUR: 'Euro', GBP: 'British Pound', JPY: 'Japanese Yen', NZD: 'New Zealand Dollar', USD: 'US Dollar', XAU: 'Gold' };
@@ -294,8 +294,17 @@ function pauseReplay() {
   $('replay-play').textContent = '▶ Play';
   $('replay-play').setAttribute('aria-label', 'Play replay');
 }
+function setReplayPicking(enabled) {
+  $('replay-picker').hidden = !enabled;
+  $('replay-pick').setAttribute('aria-pressed', String(enabled));
+  if (enabled) {
+    drawingTool.value = 'cursor'; drawingTool.dispatchEvent(new Event('change'));
+    $('drawing-status').textContent = 'Click a visible candle to replay from it. Esc cancels.';
+  } else $('drawing-status').textContent = 'Drawings are for analysis only; no orders are placed.';
+}
 function closeReplay() {
   pauseReplay();
+  setReplayPicking(false);
   if (replayFrame) cancelAnimationFrame(replayFrame);
   replayFrame = 0;
   replay = null;
@@ -433,12 +442,14 @@ function changeChart(previousInterval = interval) {
   } else load();
 }
 function stepReplay(amount) {
+  setReplayPicking(false);
   const input = $('replay-position');
   input.value = String(Math.max(0, Math.min(Number(input.max), Number(input.value) + amount)));
   renderReplay();
   if (Number(input.value) === Number(input.max)) pauseReplay();
 }
 function playReplay() {
+  setReplayPicking(false);
   if (replayTimer !== null) { pauseReplay(); return; }
   if (Number($('replay-position').value) >= Number($('replay-position').max)) return;
   $('replay-play').textContent = 'Ⅱ Pause';
@@ -452,8 +463,27 @@ $('replay-exit').addEventListener('click', () => { closeReplay(); load(); });
 $('replay-prev').addEventListener('click', () => { pauseReplay(); stepReplay(-1); });
 $('replay-next').addEventListener('click', () => { pauseReplay(); stepReplay(1); });
 $('replay-play').addEventListener('click', playReplay);
+$('replay-pick').addEventListener('click', () => {
+  if (!replay) return;
+  pauseReplay();
+  setReplayPicking($('replay-picker').hidden);
+});
+$('replay-picker').addEventListener('pointerdown', event => {
+  if (!replay || event.button !== 0) return;
+  const rect = $('chart').getBoundingClientRect();
+  const x = event.clientX - rect.left, y = event.clientY - rect.top;
+  if (x < 0 || y < 0 || x >= rect.width - chart.priceScale('right').width() || y >= rect.height - chart.timeScale().height()) return;
+  const index = replayPickIndex(chart.timeScale().coordinateToLogical(x), data.length);
+  if (index === null) { $('drawing-status').textContent = 'Choose a visible candle, not an empty part of the chart.'; return; }
+  event.preventDefault();
+  $('replay-position').value = String(index);
+  setReplayPicking(false);
+  renderReplay();
+});
+document.addEventListener('keydown', event => { if (event.key === 'Escape' && !$('replay-picker').hidden) setReplayPicking(false); });
 $('replay-position').addEventListener('input', () => {
   pauseReplay();
+  setReplayPicking(false);
   if (!replayFrame) replayFrame = requestAnimationFrame(() => { replayFrame = 0; if (replay) renderReplay(); });
 });
 $('replay-date').addEventListener('change', event => {
@@ -461,6 +491,7 @@ $('replay-date').addEventListener('change', event => {
   const time = Date.parse(`${date}T00:00:00Z`) / 1000;
   if (!replay || !date || !Number.isFinite(time)) return;
   pauseReplay();
+  setReplayPicking(false);
   $('replay-position').value = String(replayIndexAt(replay.candles, time));
   renderReplay();
 });

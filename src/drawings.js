@@ -1,5 +1,19 @@
-const pointCounts = { trend: 2, horizontal: 1, vertical: 1, rectangle: 2, fib: 2, long: 3, short: 3 };
+const pointCounts = { trend: 2, ray: 2, extended: 2, horizontal: 1, horizontalRay: 1, vertical: 1, rectangle: 2, fib: 2, long: 3, short: 3 };
 const durations = { '1min': 60, '5min': 300, '15min': 900, '30min': 1800, '1h': 3600, '4h': 14400, '1day': 86400 };
+
+export function clippedLine(a, b, width, height, ray = false) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  if (!dx && !dy) return null;
+  let low = ray ? 0 : -Infinity, high = Infinity;
+  for (const [origin, delta, limit] of [[a.x, dx, width], [a.y, dy, height]]) {
+    if (!delta) { if (origin < 0 || origin > limit) return null; continue; }
+    const t1 = -origin / delta, t2 = (limit - origin) / delta;
+    low = Math.max(low, Math.min(t1, t2));
+    high = Math.min(high, Math.max(t1, t2));
+  }
+  if (low > high) return null;
+  return [{ x: a.x + low * dx, y: a.y + low * dy }, { x: a.x + high * dx, y: a.y + high * dy }];
+}
 
 export function validPosition(type, points) {
   const [entry, stop, target] = points.map(p => p.price);
@@ -66,8 +80,8 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, magn
     } catch (error) { drawings = []; say(`Unable to load drawings: ${error.message}`); }
     draw();
   }
-  function snapPrice(price, time) {
-    if (!magnetEnabled) return price;
+  function snapPrice(price, time, force = false) {
+    if (!magnetEnabled && !force) return price;
     const bars = getData();
     let lo = 0, hi = bars.length;
     while (lo < hi) { const mid = Math.floor((lo + hi) / 2); if (bars[mid].time < time) lo = mid + 1; else hi = mid; }
@@ -75,7 +89,7 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, magn
     if (!bar || bar.time !== time) return price;
     const y = series.priceToCoordinate(price);
     if (!Number.isFinite(y)) return price;
-    let closest = price, distance = 10;
+    let closest = price, distance = force ? Infinity : 10;
     for (const candidate of [bar.open, bar.high, bar.low, bar.close]) {
       if (!Number.isFinite(candidate)) continue;
       const cy = series.priceToCoordinate(candidate);
@@ -90,7 +104,7 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, magn
     if (!bars.length || !Number.isFinite(logical) || !Number.isFinite(price) || price <= 0 || logical < 0) return null;
     const index = Math.round(logical), last = bars[bars.length - 1];
     const time = index < bars.length ? bars[index].time : last.time + (index - bars.length + 1) * durations[getInterval()];
-    return { time, price: snap ? snapPrice(price, time) : price };
+    return { time, price: snap ? snapPrice(price, time, event.ctrlKey || event.metaKey) : price };
   }
   function coordinate(p) {
     const bars = getData();
@@ -111,8 +125,13 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, magn
     ctx.strokeStyle = '#394c65'; ctx.fillStyle = '#394c65'; ctx.lineWidth = 1.5; ctx.setLineDash([]);
     const line = (x1, y1, x2, y2) => { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); };
     if (drawing.type === 'horizontal') line(0, a.y, width, a.y);
+    if (drawing.type === 'horizontalRay' && a.x <= width) line(Math.max(0, a.x), a.y, width, a.y);
     if (drawing.type === 'vertical') line(a.x, 0, a.x, height);
     if (drawing.type === 'trend') line(a.x, a.y, b.x, b.y);
+    if (drawing.type === 'ray' || drawing.type === 'extended') {
+      const segment = clippedLine(a, b, width, height, drawing.type === 'ray');
+      if (segment) line(segment[0].x, segment[0].y, segment[1].x, segment[1].y);
+    }
     if (drawing.type === 'rectangle') { ctx.fillStyle = '#748da62a'; ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y); ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y); }
     if (drawing.type === 'fib') {
       ctx.font = '10px sans-serif'; ctx.fillStyle = '#394c65';
@@ -215,8 +234,13 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, magn
         if (index >= 0) return { drawing, mode: 'point', index };
       }
       const hit = drawing.type === 'horizontal' ? Math.abs(y - a.y) <= 6 :
+        drawing.type === 'horizontalRay' ? x >= a.x - 6 && Math.abs(y - a.y) <= 6 :
         drawing.type === 'vertical' ? Math.abs(x - a.x) <= 6 :
         drawing.type === 'trend' ? distance(a, b) <= 6 :
+        drawing.type === 'ray' || drawing.type === 'extended' ? (() => {
+          const segment = clippedLine(a, b, rect.width, rect.height, drawing.type === 'ray');
+          return segment && distance(segment[0], segment[1]) <= 6;
+        })() :
         drawing.type === 'rectangle' ? x >= Math.min(a.x, b.x) - 5 && x <= Math.max(a.x, b.x) + 5 && y >= Math.min(a.y, b.y) - 5 && y <= Math.max(a.y, b.y) + 5 :
         drawing.type === 'fib' && x >= Math.min(a.x, b.x) - 5 && x <= Math.max(a.x, b.x) + 5 && [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1].some(ratio => Math.abs(y - (a.y + (b.y - a.y) * ratio)) <= 6);
       if (hit) return { drawing, mode: 'move' };
@@ -236,13 +260,13 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, magn
         if (drag.drawing.type !== 'horizontal') item.time += deltaTime;
       }
     } else if (drag.mode === 'point') {
-      next[drag.index].price = snapPrice(next[drag.index].price + deltaPrice, p.time);
       next[drag.index].time += deltaTime;
+      next[drag.index].price = snapPrice(next[drag.index].price + deltaPrice, next[drag.index].time, event.ctrlKey || event.metaKey);
     } else if (drag.mode === 'width') {
       next[1].time += deltaTime;
     } else {
       const index = { entry: 0, stop: 1, target: 2 }[drag.mode];
-      next[index].price = snapPrice(next[index].price + deltaPrice, p.time);
+      next[index].price = snapPrice(next[index].price + deltaPrice, next[0].time, event.ctrlKey || event.metaKey);
     }
     if (next.some(item => item.price <= 0 || item.time < getData()[0].time) ||
         (isPosition(drag.drawing) && ((next[1].time - next[0].time) * (drag.original[1].time - drag.original[0].time) <= 0 ||
@@ -292,7 +316,7 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, magn
     draw();
   });
   surface.addEventListener('pointerdown', event => {
-    if (tool.value !== 'cursor' || event.button !== 0) return;
+    if (event.target?.id === 'replay-picker' || tool.value !== 'cursor' || event.button !== 0) return;
     const hit = positionAt(event) || drawingAt(event);
     if (!hit) {
       selected = null; say(defaultMessage);
@@ -308,7 +332,7 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, magn
     draw();
   }, true);
   surface.addEventListener('pointermove', event => {
-    if (tool.value !== 'cursor') return;
+    if (event.target?.id === 'replay-picker' || tool.value !== 'cursor') return;
     if (drag) { event.preventDefault(); event.stopPropagation(); updateDrag(event); return; }
     const hit = positionAt(event) || drawingAt(event);
     surface.style.cursor = hit ? (hit.mode === 'width' ? 'ew-resize' : hit.mode === 'move' ? 'move' : hit.mode === 'point' ? 'crosshair' : 'ns-resize') : '';
@@ -335,6 +359,9 @@ export function createDrawings({ chart, series, canvas, tool, undo, remove, magn
     if (!p) { say('Choose a price within the chart.'); return; }
     points.push(p);
     if (points.length === creationCount(tool.value)) {
+      if (['trend', 'ray', 'extended'].includes(tool.value) && points[0].time === points[1].time && points[0].price === points[1].price) {
+        points.pop(); say('Choose a different second point.'); draw(); return;
+      }
       if (isPosition({ type: tool.value })) {
         const position = newPosition(tool.value, points[0], points[1]);
         if (!position) { points.pop(); say('Choose a different bar for the right edge and a valid price range.'); draw(); return; }
