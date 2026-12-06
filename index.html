@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="styles.css?v=20261206a">
   <script src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js" defer></script>
-  <script type="module" src="./src/app.js?v=20261206a"></script>
+  <script type="module" src="./src/app.js?v=20261206b"></script>
 </head>
 <body>
   <main class="layout">
@@ -100,8 +100,8 @@
     <form id="settings-form">
       <div class="dialog-top"><div><div class="eyebrow">DATA CONNECTION</div><h2>Connect your data<span>.</span></h2></div><button type="button" class="close-button" id="close-settings" aria-label="Close">×</button></div>
       <p>The <a href="https://huggingface.co/datasets/Yllvar/fx-historical-data" target="_blank" rel="noopener">Yllvar / ForexSB archive</a> provides historical replay, not live data. Live prices and live replay use the selected provider. TradingView's OANDA chart uses OANDA data; other feeds can have different candles.</p>
-      <label for="data-provider">Market data provider</label><select id="data-provider"><option value="biquote">biquote · tick volume, no key</option><option value="oanda">OANDA · account and token</option><option value="twelvedata">Twelve Data · API key</option></select>
-      <p>OANDA offers New York-aligned candles with your account. Twelve Data offers deeper history with an API key; free-plan limits and gold access vary. Neither is the ICE feed.</p>
+      <label for="data-provider">Market data provider</label><select id="data-provider"><option value="rea">REA_TV feeds · local server required</option><option value="biquote">biquote · tick volume, no key</option><option value="oanda">OANDA · account and token</option><option value="twelvedata">Twelve Data · API key</option></select>
+      <p>REA_TV feeds use Yahoo then Kraken for forex; gold uses Yahoo futures, then PAXG tokens. This option requires the local Node server. OANDA offers spot prices with your account; choose it separately. The sources are not TradingView data.</p>
       <div id="oanda-fields" hidden>
         <label for="oanda-environment">OANDA environment</label><select id="oanda-environment"><option value="practice">Practice</option><option value="live">Live</option></select>
         <label for="oanda-account">Account ID</label><input id="oanda-account" autocomplete="off" placeholder="OANDA account ID">

@@ -1,5 +1,5 @@
 import { calculateStructure, createStructureCalculator, calculateVolumeProfile, calculateHigherTimeframeRange, higherTimeframeStatus, profileCandles, DEFAULT_SETTINGS } from './indicator.js?v=20261201i';
-import { fetchCandles, fetchWatchlistQuotes } from './market-data.js?v=20261201g';
+import { fetchCandles, fetchWatchlistQuotes } from './market-data.js?v=20261206b';
 import { parseLiveTick, updateCurrentCandle } from './live-data.js';
 import { drawStructureLine, visibleIndexedItems } from './overlays.js?v=20261201h';
 import { GROUPS } from './settings.js?v=20261201a';
@@ -20,7 +20,10 @@ let minuteCandles = null, replay = null, replayTimer = null, replayFrame = 0, ar
 let drawFrame = 0;
 let oandaConfig = null, oandaSymbols = new Set(), quotePollRunning = false, oandaValidation, oandaStream, oandaStreamState = 'disconnected', lastCandleRollover = 0;
 const intervalSeconds = { '1min': 60, '5min': 300, '15min': 900, '30min': 1800, '1h': 3600, '4h': 14400, '1day': 86400 };
-let provider = ['twelvedata', 'oanda'].includes(localStorage.getItem('pivot-data-provider')) ? localStorage.getItem('pivot-data-provider') : 'biquote';
+const savedProvider = localStorage.getItem('pivot-data-provider');
+let provider = ['rea', 'biquote', 'twelvedata', 'oanda'].includes(savedProvider) ? savedProvider : ['127.0.0.1', 'localhost'].includes(location.hostname) ? 'rea' : 'biquote';
+let activeFeed = null;
+const providerName = source => ({ rea: 'REA_TV feeds', biquote: 'biquote', oanda: 'OANDA', twelvedata: 'Twelve Data' })[source] || source;
 let options = { ...DEFAULT_SETTINGS };
 try {
   const saved = JSON.parse(localStorage.getItem('pivot-indicator-settings') || '{}');
@@ -95,7 +98,7 @@ function symbolText() {
   const symbol = select.value, base = symbol.slice(0, 3), quote = symbol.slice(3);
   $('pair-title').textContent = symbol;
   $('fib-label').textContent = `Fib ${options.fibRatio}`;
-  $('pair-description').textContent = `${currencies[base]} / ${currencies[quote]} · ${intervals.find(x => x[1] === interval)[2]} · ${provider === 'biquote' ? 'biquote' : provider === 'oanda' ? 'OANDA' : 'Twelve Data'}`;
+  $('pair-description').textContent = `${currencies[base]} / ${currencies[quote]} · ${intervals.find(x => x[1] === interval)[2]} · ${providerName(provider)}`;
   document.querySelector('.pair-tag').textContent = base === 'XAU' ? 'METAL' : 'FOREX';
 }
 function initChart() {
@@ -202,18 +205,23 @@ async function load({ background = false } = {}) {
   $('replay-toggle').disabled = false;
   controller = new AbortController();
   const signal = controller.signal, symbol = select.value, key = provider === 'oanda' ? oandaConfig : localStorage.getItem('pivot-api-key'), source = provider;
-  $('source-name').textContent = source === 'biquote' ? 'BIQUOTE' : source === 'oanda' ? 'OANDA' : 'TWELVE DATA';
+  $('source-name').textContent = providerName(source);
   if (!background) {
     series.setData([]); data = []; structure = null; profile = null; htfCandles = [null, null]; minuteCandles = null; latestTick = null; draw();
     $('last-price').textContent = '—'; $('price-change').textContent = '—'; setStructureStatus(null); $('fib-value').textContent = '—'; setPremiumStatus($('pd-4h'), '—'); setPremiumStatus($('pd-1d'), '—'); setProfileStatus('Calculating'); setHistoryStatus([]); $('data-details').textContent = '';
   }
   updateCandleClock();
   if ((source === 'twelvedata' || source === 'oanda') && !key) { setStatus('Not connected'); setProfileStatus('Unavailable'); message('Your chart is ready', `Connect your ${source === 'oanda' ? 'OANDA account' : 'Twelve Data API key'} to start exploring.`, true); return; }
-  if (!background) { setStatus('Loading'); message('Loading market data', `Fetching candles from ${source === 'biquote' ? 'biquote' : source === 'oanda' ? 'OANDA' : 'Twelve Data'}…`); }
+  if (!background) { setStatus('Loading'); message('Loading market data', `Fetching candles from ${providerName(source)}…`); }
   try {
     const historySize = source === 'biquote' ? 500 : 5000;
     const result = await fetchCandles(source, symbol, interval, key, signal, historySize);
     if (signal.aborted) return;
+    activeFeed = result.sourceInfo || null;
+    if (source === 'rea') {
+      $('source-name').textContent = activeFeed.source;
+      $('pair-description').textContent = `${currencies[symbol.slice(0, 3)]} / ${currencies[symbol.slice(3)]} · ${intervals.find(x => x[1] === interval)[2]} · ${activeFeed.source}`;
+    }
     data = result; structure = calculateStructure(data, options);
     setHistoryStatus(data);
     const digits = symbol.endsWith('JPY') || symbol.startsWith('XAU') ? 3 : 5;
@@ -231,7 +239,7 @@ async function load({ background = false } = {}) {
     $('fib-value').textContent = structure.fib ? structure.fib.level.toFixed(digits) : 'Unavailable';
     $('chart-message').hidden = true;
     updateCandleClock();
-    if (source === 'biquote') updateStreamStatus(); else if (source === 'twelvedata') setStatus('Snapshot · manual refresh', 'connected'); else updateOandaStatus();
+    if (source === 'biquote') updateStreamStatus(); else if (source === 'twelvedata') setStatus('Snapshot · manual refresh', 'connected'); else if (source === 'rea') setStatus(`Snapshot · ${activeFeed.source}`, 'connected'); else updateOandaStatus();
     scheduleDraw();
     const higher = ['4h', '1day'];
     const needMinute = options.use1mPrice || (options.showVp && options.vpUseLtf && interval !== '1min');
@@ -240,24 +248,31 @@ async function load({ background = false } = {}) {
       needMinute ? (interval === '1min' ? Promise.resolve(result) : fetchCandles(source, symbol, '1min', key, signal, options.showVp && options.vpUseLtf ? 5000 : 1)) : Promise.resolve(null),
     ]);
     if (signal.aborted) return;
-    const minute = outcomes[2].status === 'fulfilled' ? outcomes[2].value : null;
+    const sameFeed = bars => source !== 'rea' || bars?.sourceInfo?.source === activeFeed.source;
+    const minute = outcomes[2].status === 'fulfilled' && sameFeed(outcomes[2].value) ? outcomes[2].value : null;
     minuteCandles = minute;
     const price = source !== 'twelvedata' && latestTick ? latestTick.price : options.use1mPrice && minute?.length ? minute[minute.length - 1].close : last.close;
     const details = [];
+    if (source === 'rea') {
+      details.push(`Candles are ${activeFeed.source} snapshots, not TradingView data. Yahoo 4H and Coinbase 30m/4H are aggregated on UTC boundaries; provider history and availability vary.`);
+      if (symbol === 'XAUUSD') details.push('Gold futures and PAXG tokens are not spot XAU/USD.');
+      if (activeFeed.errors.length) details.push(`Fallback: ${activeFeed.errors.join('; ')}.`);
+    }
     if (source === 'biquote') details.push('The full provider history is shown. Recent 4H and daily bars use the 17:00 New York session; older bars stay on the provider clock. Prices are biquote mid quotes, not TradingView FXCM.');
     if (options.use1mPrice && !minute) details.push(`1m price unavailable; using chart close${outcomes[2].reason ? ` (${outcomes[2].reason.message})` : ''}.`);
     outcomes.slice(0, 2).forEach((outcome, i) => {
       const element = $(i === 0 ? 'pd-4h' : 'pd-1d');
       if (!options.premiumEnabled) { setPremiumStatus(element, 'Disabled'); return; }
-      if (outcome.status === 'fulfilled') {
+      if (outcome.status === 'fulfilled' && sameFeed(outcome.value)) {
         htfCandles[i] = outcome.value.map(c => ({ ...c }));
         const range = calculateHigherTimeframeRange(htfCandles[i], i === 0 ? Math.max(2, options.sensitivity4h - 1) : options.sensitivity1d, options.closeThreshold);
         setPremiumStatus(element, higherTimeframeStatus(range, price));
         element.title = range ? `Midpoint ${range.mid.toFixed(digits)} · ${source} ${i === 0 ? '4H' : '1D'} candles` : 'No confirmed higher-timeframe BOS in available history.';
       } else {
         htfCandles[i] = null;
-        setPremiumStatus(element, 'Unavailable'); element.title = outcome.reason.message;
-        details.push(`${i === 0 ? '4H' : '1D'}: ${outcome.reason.message}`); setStatus('Some data unavailable', 'error');
+        const reason = outcome.status === 'rejected' ? outcome.reason.message : 'Higher-timeframe feed differs from chart feed.';
+        setPremiumStatus(element, 'Unavailable'); element.title = reason;
+        details.push(`${i === 0 ? '4H' : '1D'}: ${reason}`); setStatus('Some data unavailable', 'error');
       }
     });
     if (options.showVp && structure.fib) {
@@ -268,6 +283,7 @@ async function load({ background = false } = {}) {
       profile = calculateVolumeProfile(volumeCandles, structure.fib, options);
       if (source === 'biquote') details.push('Profile uses biquote tick counts, not traded volume.');
       if (source === 'oanda') details.push('Profile uses OANDA price-update counts, not exchange-wide traded volume.');
+      if (source === 'rea') details.push(`Profile volume, when available, belongs to ${activeFeed.source}, not exchange-wide forex volume.`);
       if (selected.fallback) details.push(`Incomplete 1m coverage for ${selected.fallback} chart bar(s); chart-bar volume is used, so POC is approximate.`);
       if (!minute && options.vpUseLtf && interval !== '1min') details.push(`1m intrabars unavailable; chart-bar volume is used when available${outcomes[2].status === 'rejected' ? ` (${outcomes[2].reason.message})` : ''}.`);
       setProfileStatus(profile.error ? 'Unavailable' : 'Approximate');
@@ -364,18 +380,19 @@ function renderReplay() {
     if (!profile.error) details.push('Volume is distributed across candle ranges, not measured at each price.');
     if (profile.error) details.push(`Volume profile: ${profile.error}`);
     else if (selected.fallback) details.push(`Incomplete 1m history for ${selected.fallback} chart bar(s); chart-bar volume is used.`);
-    if (replaySource !== 'twelvedata' && replaySource !== 'archive') details.push('Profile uses provider price-update counts, not exchange-wide volume.');
+    if (replaySource === 'biquote' || replaySource === 'oanda') details.push('Profile uses provider price-update counts, not exchange-wide volume.');
+    if (replaySource === 'rea') details.push(`Profile volume, when available, belongs to ${replay.feedName}, not exchange-wide forex volume.`);
   } else setProfileStatus(options.showVp ? 'No active leg' : 'Disabled');
   $('data-details').textContent = details.join(' ');
   $('vp-quality').title = details.join(' ');
-  setStatus(`Replay · ${replaySource === 'archive' ? 'Dukascopy-derived archive' : replaySource === 'biquote' ? 'biquote' : replaySource === 'oanda' ? 'OANDA' : 'Twelve Data'}`);
+  setStatus(`Replay · ${replaySource === 'archive' ? 'Dukascopy-derived archive' : replaySource === 'rea' ? replay.feedName : providerName(replaySource)}`);
   updateCandleClock();
   scheduleDraw();
 }
 function startReplay(candles = replayableCandles(data, interval, provider), higher = htfCandles, minute = minuteCandles, source = provider, startTime = null) {
   if (candles.length < 2) return;
   if (controller && source !== 'archive') controller.abort();
-  replay = { candles, higher: higher.map(bars => bars?.map(bar => ({ ...bar })) ?? null), minute: minute?.map(bar => ({ ...bar })) ?? null, source, rendered: false, htfCache: [null, null], structureCalculator: createStructureCalculator(options) };
+  replay = { candles, higher: higher.map(bars => bars?.map(bar => ({ ...bar })) ?? null), minute: minute?.map(bar => ({ ...bar })) ?? null, source, feedName: source === 'rea' ? activeFeed?.source || 'REA_TV feeds' : providerName(source), rendered: false, htfCache: [null, null], structureCalculator: createStructureCalculator(options) };
   $('live-replay').disabled = true;
   $('chart-message').hidden = true;
   if (source === 'archive') {
@@ -786,7 +803,8 @@ function setWatchlistPrice(row, symbol) {
   if (replay) { price.textContent = '—'; row.setAttribute('aria-label', `${symbol}, live quote hidden during replay`); return; }
   const stale = quote && (quote.stale || (quote.time && Date.now() / 1000 - quote.time > 300));
   price.textContent = quote ? `${quote.price.toFixed(symbol.endsWith('JPY') || symbol.startsWith('XAU') ? 3 : 5)}${stale ? '*' : ''}` : '—';
-  row.setAttribute('aria-label', `${symbol}, ${quote ? price.textContent : 'quote unavailable'}`);
+  row.setAttribute('aria-label', `${symbol}, ${quote ? `${price.textContent}${quote.source ? `, ${quote.source}` : ''}` : 'quote unavailable'}`);
+  price.title = quote?.source || '';
 }
 function renderWatchlist() {
   const list = $('watchlist'), scroll = list.scrollTop, filter = $('watchlist-filter').value.trim().toUpperCase();
@@ -821,6 +839,7 @@ async function refreshWatchlist({ silent = false } = {}) {
     const count = Object.keys(result).length;
     $('watchlist-status').textContent = source === 'biquote'
       ? `biquote · ${count}/${symbols.length} available · updates on live ticks; * last known.`
+      : source === 'rea' ? `REA_TV feed snapshots · ${count}/${symbols.length} available; * last candle close, not streaming. Hover a price for its source.`
       : source === 'oanda' ? `OANDA · ${count}/${symbols.length} quotes · ${oandaStreamState === 'connected' ? 'live stream' : '10s snapshots'}; * last known.`
       : `Twelve Data snapshot · ${count}/${symbols.length} available. Refresh for updates.`;
     if (source === 'oanda' && result[select.value]) {
@@ -841,7 +860,7 @@ function resetWatchlist() {
   watchlistQuotes = {}; renderWatchlist();
   if (provider === 'biquote' || (provider === 'oanda' && oandaConfig)) refreshWatchlist();
   else if (provider === 'oanda') $('watchlist-status').textContent = 'Connect OANDA to load available pairs and quotes.';
-  else $('watchlist-status').textContent = `Press refresh for Twelve Data quotes; this can use ${symbols.length} API credits.`;
+  else $('watchlist-status').textContent = provider === 'rea' ? 'Press refresh for REA_TV feed snapshots; unavailable symbols remain blank.' : `Press refresh for Twelve Data quotes; this can use ${symbols.length} API credits.`;
 }
 $('watchlist-filter').addEventListener('input', renderWatchlist);
 $('watchlist-refresh').addEventListener('click', refreshWatchlist);
@@ -858,7 +877,7 @@ setInterval(async () => {
 }, 10000);
 setInterval(async () => {
   document.querySelectorAll('.watchlist-row').forEach(row => setWatchlistPrice(row, row.dataset.symbol));
-  if (!['biquote', 'oanda'].includes(provider) || document.hidden || !data.length || refreshRunning) return;
+  if (!['rea', 'biquote', 'oanda'].includes(provider) || document.hidden || !data.length || refreshRunning) return;
   refreshRunning = true;
   try { await load({ background: true }); } finally { refreshRunning = false; }
 }, 60000);
